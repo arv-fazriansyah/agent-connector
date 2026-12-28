@@ -1,6 +1,27 @@
 import { validateNotification, verifyClientToken, signClientToken, normalizeClientId, DEFAULT_TITLE, MESSAGE_MAX_CHARS, TITLE_MAX_CHARS } from './protocol.js';
 import { PENDING_TTL_MS, isPendingFresh } from './pending.js';
 import { ADMIN_HTML } from './admin-html.js';
+import {
+  ADMIN_COOKIE_NAME,
+  ADMIN_SESSION_TTL_MS,
+  createSessionToken,
+  verifySessionToken,
+  verifyPassword,
+  parseCookies,
+  safeEqualStrings,
+} from './admin-auth.js';
+
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+// Best-effort rate limit per isolate (key: IP / forwarded-for).
+const loginFailures = new Map();
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json', ...extraHeaders },
+  });
+}
 
 export class ClientSession {
   constructor(state, env) {
@@ -365,6 +386,23 @@ export default {
     const url = new URL(request.url);
     const headers = request.headers;
 
+    const isHttps = url.protocol === 'https:';
+    const sessionCookie = (token, maxAgeSec) =>
+      `${ADMIN_COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
+
+    const getAdminSession = async () => {
+      const rawCookie = headers.get('cookie') || '';
+      const token = parseCookies(rawCookie)[ADMIN_COOKIE_NAME];
+      if (!token || !env.ADMIN_SESSION_SECRET) return null;
+      return verifySessionToken(token, env.ADMIN_SESSION_SECRET);
+    };
+
+    const hasWebhookBearer = () => {
+      const auth = headers.get('authorization') || '';
+      const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      return !!(env.WEBHOOK_TOKEN && safeEqualStrings(token, env.WEBHOOK_TOKEN));
+    };
+
     const registryStub = () => env.CLIENTS.getByName('__registry__');
     const registryUpsert = async (clientId, source, touchLastSeen=false) => {
       try {
@@ -385,8 +423,77 @@ export default {
     // GET /admin (GUI)
     if (request.method === 'GET' && url.pathname === '/admin') {
       return new Response(ADMIN_HTML, {
-        headers: { 'content-type': 'text/html; charset=utf-8' },
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-frame-options': 'DENY',
+          'referrer-policy': 'same-origin',
+        },
       });
+    }
+
+    // POST /admin/login: login admin (password dari env) -> cookie sesi HttpOnly
+    if (request.method === 'POST' && url.pathname === '/admin/login') {
+      if (!env.ADMIN_PASSWORD_HASH || !env.ADMIN_SESSION_SECRET) {
+        return jsonResponse({ error: 'admin_not_configured' }, 503);
+      }
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: 'invalid_json' }, 400);
+      }
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!password) {
+        return jsonResponse({ error: 'invalid_payload', detail: 'password wajib diisi' }, 400);
+      }
+
+      const now = Date.now();
+      const clientIp = (headers.get('cf-connecting-ip') || headers.get('x-forwarded-for') || 'local')
+        .split(',')[0]
+        .trim() || 'local';
+      let record = loginFailures.get(clientIp);
+      if (!record || record.resetAt <= now) {
+        record = { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+        loginFailures.set(clientIp, record);
+      }
+      if (record.count >= LOGIN_MAX_FAILURES) {
+        return jsonResponse(
+          { error: 'too_many_attempts', retry_after_ms: Math.max(0, record.resetAt - now) },
+          429,
+        );
+      }
+
+      const passwordOk = await verifyPassword(password, env.ADMIN_PASSWORD_HASH);
+      if (!passwordOk) {
+        record.count += 1;
+        return jsonResponse({ error: 'invalid_credentials' }, 401);
+      }
+      loginFailures.delete(clientIp);
+
+      const token = await createSessionToken(env.ADMIN_SESSION_SECRET, 'admin', ADMIN_SESSION_TTL_MS);
+      return jsonResponse({ ok: true, username: 'admin' }, 200, {
+        'set-cookie': sessionCookie(token, Math.floor(ADMIN_SESSION_TTL_MS / 1000)),
+      });
+    }
+
+    // POST /admin/logout: hapus cookie sesi
+    if (request.method === 'POST' && url.pathname === '/admin/logout') {
+      return jsonResponse({ ok: true }, 200, {
+        'set-cookie': sessionCookie('', 0),
+      });
+    }
+
+    // GET /admin/api/me: cek sesi login aktif (cookie atau Bearer WEBHOOK_TOKEN)
+    if (request.method === 'GET' && url.pathname === '/admin/api/me') {
+      const session = await getAdminSession();
+      if (session) {
+        return jsonResponse({ ok: true, username: session.sub, auth: 'session', expires_at: session.exp });
+      }
+      if (hasWebhookBearer()) {
+        return jsonResponse({ ok: true, username: 'api-token', auth: 'bearer' });
+      }
+      return jsonResponse({ error: 'unauthorized' }, 401);
     }
 
     // POST /admin/token: admin (Bearer WEBHOOK_TOKEN) -> mint client_token
@@ -422,12 +529,45 @@ export default {
       });
     }
 
-    // Admin API (Bearer WEBHOOK_TOKEN)
+    // Admin API: cookie sesi login (GUI) atau Bearer WEBHOOK_TOKEN (script/backend)
     if (url.pathname.startsWith('/admin/api/')) {
-      const auth = request.headers.get('authorization') || '';
-      const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-      if (!env.WEBHOOK_TOKEN || token !== env.WEBHOOK_TOKEN) {
-        return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { 'content-type': 'application/json' } });
+      const session = await getAdminSession();
+      const bearer = hasWebhookBearer();
+      if (!session && !bearer) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      // Proteksi CSRF tambahan untuk request mutasi yang memakai cookie sesi
+      if (session && !bearer && request.method !== 'GET' && request.method !== 'HEAD') {
+        const origin = headers.get('origin');
+        if (origin && origin !== url.origin) {
+          return jsonResponse({ error: 'forbidden_origin' }, 403);
+        }
+      }
+
+      // POST /admin/api/send: kirim notifikasi dari GUI admin (auth sesi/cookie)
+      if (request.method === 'POST' && url.pathname === '/admin/api/send') {
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return jsonResponse({ error: 'invalid_json' }, 400);
+        }
+        const contentLength = headers.get('content-length');
+        if (contentLength && parseInt(contentLength, 10) > 16 * 1024) {
+          return jsonResponse({ error: 'payload_too_large' }, 413);
+        }
+        const validated = validateNotification(body);
+        if (!validated.ok) {
+          return jsonResponse({ error: validated.error, detail: validated.detail }, 400);
+        }
+        const { clientId, title, message, appId } = validated.value;
+        const stub = env.CLIENTS.getByName(clientId);
+        const result = await stub.fetch(new Request(new URL('/internal/send', url.origin), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title, message, appId }),
+        }));
+        return result;
       }
 
       // GET /admin/api/clients

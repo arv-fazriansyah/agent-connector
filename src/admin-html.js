@@ -1,1 +1,874 @@
-export const ADMIN_HTML = "<!doctype html>\n<html lang=\"id\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Notif DO Admin</title>\n<style>\nbody { margin: 0; font-family: Tahoma, Geneva, Verdana, sans-serif; font-size: 14px; line-height: 1.4; color: #111; background: #fff; }\n*, *::before, *::after { box-sizing: border-box; }\n.wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }\nh1,h2,h3 { margin: 0 0 10px; line-height: 1.2; }\nh1 { font-size: 20px; }\nh2 { font-size: 16px; margin-top: 16px; }\np { margin: 0 0 10px; }\ntable { border-collapse: collapse; width: 100%; }\nth, td { border: 1px solid #d0d0d0; padding: 6px 8px; text-align: left; vertical-align: top; }\nth { background: #f5f5f5; }\ninput, select, button, textarea { font: inherit; padding: 5px 8px; border: 1px solid #d0d0d0; background:#fff; }\nbutton { cursor: pointer; }\nlabel { display: block; margin: 0 0 8px; }\nlabel input, label select, label textarea { display: block; width: 100%; max-width: 520px; margin-top: 4px; }\n.row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }\n.row > * { margin-bottom:8px; }\nhr { border: 0; border-top: 1px solid #d0d0d0; margin: 12px 0; }\n.muted { color:#555; }\n.ok { color:#0a6; }\n.err { color:#b00; }\n.badge { display:inline-block; padding:1px 6px; border:1px solid #d0d0d0; background:#f5f5f5; }\n.top { display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap; }\npre { white-space:pre-wrap; word-break:break-word; background:#f5f5f5; border:1px solid #d0d0d0; padding:8px; }\n.small { font-size:12px; }\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n  <div class=\"top\">\n    <div>\n      <h1>Notif DO Admin</h1>\n      <div class=\"muted small\">Kelola lisensi client, kirim notif, revoke/clear.</div>\n    </div>\n    <div class=\"row\">\n      <label style=\"margin:0\">Token Admin\n        <input id=\"adminToken\" type=\"password\" placeholder=\"WEBHOOK_TOKEN\" style=\"max-width:260px\">\n      </label>\n      <button id=\"btnSaveToken\">Simpan</button>\n      <button id=\"btnLogout\">Logout</button>\n    </div>\n  </div>\n  <div id=\"msg\" class=\"muted\" style=\"margin:8px 0\"></div>\n  <hr>\n\n  <h2>Buat Lisensi / Token</h2>\n  <div class=\"row\">\n    <label>Client ID <input id=\"newClientId\" placeholder=\"contoh: pc-0001\"></label>\n    <button id=\"btnCreate\">Buat Token</button>\n  </div>\n  <pre id=\"tokenOut\" style=\"display:none\"></pre>\n\n  <h2>Kirim Pesan</h2>\n  <div class=\"row\">\n    <label>Client ID <input id=\"sendClientId\" placeholder=\"pc-0001\"></label>\n    <label>App ID (opsional) <input id=\"sendAppId\" placeholder=\"Microsoft.Office.EXCEL.EXE.15\"></label>\n  </div>\n  <div class=\"row\">\n    <label>Title (opsional) <input id=\"sendTitle\" placeholder=\"Notifikasi\"></label>\n  </div>\n  <label>Message <textarea id=\"sendMessage\" rows=\"3\" style=\"max-width:720px\" placeholder=\"Isi pesan...\"></textarea></label>\n  <div class=\"row\"><button id=\"btnSend\">Kirim</button><span id=\"sendResult\" class=\"muted\"></span></div>\n\n  <h2>Daftar Client</h2>\n  <div class=\"row\">\n    <button id=\"btnRefresh\">Refresh</button>\n    <span class=\"muted small\">Data registry + status realtime.</span>\n  </div>\n  <table>\n    <thead><tr><th>Client ID</th><th>Source</th><th>Online</th><th>Revoked</th><th>Last Seen</th><th>Aksi</th></tr></thead>\n    <tbody id=\"clientsBody\"><tr><td colspan=\"6\" class=\"muted\">Belum dimuat.</td></tr></tbody>\n  </table>\n\n  <h2>Detail</h2>\n  <pre id=\"detailOut\" class=\"small\">Pilih client untuk lihat detail.</pre>\n</div>\n<script>\nconst $ = (id) => document.getElementById(id);\nconst tokenKey = 'notif_admin_token';\nconst getToken = () => sessionStorage.getItem(tokenKey) || '';\nconst setToken = (v) => sessionStorage.setItem(tokenKey, v);\nconst clearToken = () => sessionStorage.removeItem(tokenKey);\n$('adminToken').value = getToken();\n\nfunction showMsg(text, type='muted') {\n  const el = $('msg'); el.className = type; el.textContent = text;\n}\nasync function api(path, opts={}) {\n  const t = getToken();\n  const headers = Object.assign({'content-type':'application/json'}, opts.headers || {});\n  if (t) headers['authorization'] = 'Bearer ' + t;\n  const res = await fetch(path, Object.assign({}, opts, { headers }));\n  const txt = await res.text();\n  let data; try { data = JSON.parse(txt); } catch { data = { raw: txt }; }\n  if (!res.ok) throw Object.assign(new Error(data.error || data.detail || ('HTTP '+res.status)), { status: res.status, data });\n  return data;\n}\nfunction fmtTime(ts){ if(!ts) return '-'; try { return new Date(ts).toLocaleString('id-ID'); } catch { return String(ts); } }\nfunction esc(s){ return String(s??'').replace(/[&<>\"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;' }[c])); }\n\nasync function loadClients(){\n  showMsg('Memuat daftar client...');\n  try {\n    const j = await api('/admin/api/clients', { method:'GET' });\n    const rows = (j.clients||[]).map(c => `\n      <tr>\n        <td><code>${esc(c.client_id)}</code></td>\n        <td>${esc(c.source||'-')}</td>\n        <td>${c.online ? '<span class=\"ok\">online</span>' : '<span class=\"muted\">offline</span>'}</td>\n        <td>${c.revoked ? '<span class=\"err\">revoked</span>' : 'no'}</td>\n        <td>${esc(fmtTime(c.last_seen_at))}</td>\n        <td>\n          <button data-act=\"detail\" data-id=\"${esc(c.client_id)}\">Detail</button>\n          <button data-act=\"copyid\" data-id=\"${esc(c.client_id)}\">Pilih</button>\n          <button data-act=\"revoke\" data-id=\"${esc(c.client_id)}\">${c.revoked?'Unrevoke':'Revoke'}</button>\n          <button data-act=\"clear\" data-id=\"${esc(c.client_id)}\">Clear</button>\n          <button data-act=\"delete\" data-id=\"${esc(c.client_id)}\">Hapus</button>\n        </td>\n      </tr>`).join('');\n    $('clientsBody').innerHTML = rows || '<tr><td colspan=\"6\" class=\"muted\">Belum ada client.</td></tr>';\n    showMsg('Daftar client dimuat.', 'ok');\n  } catch(e) {\n    showMsg('Gagal memuat: ' + e.message, 'err');\n  }\n}\n\nasync function createClient(){\n  const client_id = $('newClientId').value.trim();\n  if(!client_id) return showMsg('client_id wajib diisi.', 'err');\n  try {\n    const j = await api('/admin/api/clients', { method:'POST', body: JSON.stringify({client_id}) });\n    $('tokenOut').style.display='block';\n    $('tokenOut').textContent = 'client_id: ' + j.client_id + '\\ntoken:\\n' + j.token;\n    showMsg('Token berhasil dibuat.', 'ok');\n    $('sendClientId').value = j.client_id;\n    await loadClients();\n  } catch(e) { showMsg('Gagal buat token: ' + e.message, 'err'); }\n}\n\nasync function sendMsg(){\n  const client_id = $('sendClientId').value.trim();\n  const message = $('sendMessage').value;\n  const title = $('sendTitle').value;\n  const app_id = $('sendAppId').value;\n  if(!client_id || !message) return showMsg('client_id dan message wajib.', 'err');\n  try {\n    const j = await api('/send', { method:'POST', body: JSON.stringify({client_id, message, title: title||undefined, app_id: app_id||undefined}) });\n    $('sendResult').textContent = JSON.stringify(j);\n    showMsg('Pesan diproses.', 'ok');\n  } catch(e) { $('sendResult').textContent = e.message; showMsg('Gagal kirim: '+e.message, 'err'); }\n}\n\nasync function onAction(e){\n  const btn = e.target.closest('button[data-act]'); if(!btn) return;\n  const id = btn.getAttribute('data-id'); const act = btn.getAttribute('data-act');\n  try {\n    if(act==='copyid'){ $('sendClientId').value = id; showMsg('Client dipilih: '+id); }\n    if(act==='detail'){\n      const j = await api('/admin/api/clients/'+encodeURIComponent(id), { method:'GET' });\n      $('detailOut').textContent = JSON.stringify(j, null, 2);\n      showMsg('Detail dimuat: '+id, 'ok');\n    }\n    if(act==='revoke'){\n      const isUnrevoke = btn.textContent.trim() === 'Unrevoke';\n      await api('/admin/api/clients/'+encodeURIComponent(id)+'/revoke', { method:'POST', body: JSON.stringify({revoke: !isUnrevoke, clear:false}) });\n      showMsg((isUnrevoke?'Unrevoke':'Revoke')+' berhasil: '+id, 'ok'); await loadClients();\n    }\n    if(act==='clear'){\n      if(!confirm('Clear data pending+snapshot untuk '+id+'?')) return;\n      await api('/admin/api/clients/'+encodeURIComponent(id)+'/clear', { method:'POST', body: '{}' });\n      showMsg('Data dibersihkan: '+id, 'ok');\n    }\n    if(act==='delete'){\n      if(!confirm('Hapus '+id+' dari registry? (data DO tidak otomatis dihapus kecuali clear)')) return;\n      await api('/admin/api/clients/'+encodeURIComponent(id)+'?clear=1', { method:'DELETE' });\n      showMsg('Client dihapus: '+id, 'ok'); await loadClients();\n    }\n  } catch(e) { showMsg('Aksi gagal: '+e.message, 'err'); }\n}\n\n$('btnSaveToken').onclick = () => { setToken($('adminToken').value.trim()); showMsg('Token disimpan.', 'ok'); };\n$('btnLogout').onclick = () => { clearToken(); $('adminToken').value=''; showMsg('Token dihapus.'); };\n$('btnCreate').onclick = createClient;\n$('btnSend').onclick = sendMsg;\n$('btnRefresh').onclick = loadClients;\n$('clientsBody').onclick = onAction;\nif(getToken()) loadClients();\n</script>\n</body>\n</html>";
+export const ADMIN_HTML = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Notif DO Admin</title>
+<style>
+:root {
+  --bg: #f1f5f9;
+  --panel: #ffffff;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --brand: #4f46e5;
+  --brand-dark: #4338ca;
+  --sidebar: #0f172a;
+  --sidebar-soft: #1e293b;
+  --ok: #059669;
+  --danger: #dc2626;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 8px 24px rgba(15, 23, 42, .05);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+button { font: inherit; }
+input, select, textarea { font: inherit; }
+
+/* ---------- Login ---------- */
+.login-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(900px 500px at 15% 10%, rgba(79, 70, 229, .35), transparent 60%),
+    radial-gradient(700px 450px at 90% 90%, rgba(14, 165, 233, .22), transparent 60%),
+    #0f172a;
+}
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--panel);
+  border-radius: 20px;
+  padding: 34px 32px 28px;
+  box-shadow: 0 24px 60px rgba(2, 6, 23, .45);
+}
+.brand-mark {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #6366f1, #4338ca);
+  box-shadow: 0 8px 18px rgba(79, 70, 229, .4);
+  flex: 0 0 auto;
+}
+.brand-mark svg { width: 24px; height: 24px; }
+.login-card h1 { margin: 18px 0 4px; font-size: 22px; letter-spacing: -.02em; }
+.login-card .sub { margin: 0 0 22px; color: var(--muted); font-size: 13px; }
+.field { margin-bottom: 14px; }
+.field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  letter-spacing: .02em;
+}
+.field input, .field select, .field textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  transition: border-color .15s, box-shadow .15s;
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .16);
+}
+.field textarea { resize: vertical; min-height: 90px; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, transform .05s;
+  white-space: nowrap;
+}
+.btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .6; cursor: not-allowed; }
+.btn-primary { background: var(--brand); border-color: transparent; color: #fff; }
+.btn-primary:hover { background: var(--brand-dark); border-color: transparent; }
+.btn-danger { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+.btn-danger:hover { background: #fee2e2; border-color: #fca5a5; }
+.btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+.btn-block { width: 100%; padding: 11px 16px; font-size: 14px; }
+.login-error {
+  min-height: 18px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+.login-foot {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- App layout ---------- */
+.app {
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 14px;
+  background: linear-gradient(180deg, #0f172a 0%, #111827 100%);
+  color: #cbd5e1;
+}
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, .16);
+}
+.side-brand .brand-mark { width: 38px; height: 38px; border-radius: 11px; }
+.side-brand .brand-mark svg { width: 20px; height: 20px; }
+.side-brand strong { display: block; color: #f8fafc; font-size: 15px; letter-spacing: -.01em; }
+.side-brand small { display: block; color: #94a3b8; font-size: 11px; }
+.nav { display: flex; flex-direction: column; gap: 4px; }
+.nav-label {
+  padding: 4px 10px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.nav-item svg { width: 17px; height: 17px; flex: 0 0 auto; }
+.nav-item:hover { background: var(--sidebar-soft); color: #f8fafc; }
+.nav-item.is-active {
+  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(79, 70, 229, .35);
+}
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(148, 163, 184, .1);
+  border: 1px solid rgba(148, 163, 184, .14);
+}
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #6366f1;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.user-chip .meta { min-width: 0; }
+.user-chip .meta strong { display: block; color: #f8fafc; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.user-chip .meta small { display: block; color: #94a3b8; font-size: 10px; }
+.btn-logout {
+  width: 100%;
+  background: transparent;
+  border-color: rgba(148, 163, 184, .25);
+  color: #e2e8f0;
+}
+.btn-logout:hover { background: rgba(220, 38, 38, .18); border-color: rgba(248, 113, 113, .4); color: #fecaca; }
+
+.main { padding: 26px 30px 40px; min-width: 0; }
+.topbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.topbar h1 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
+.topbar p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+
+.view { display: none; }
+.view.is-active { display: block; animation: fade .18s ease; }
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.stat-card {
+  background: var(--panel);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  border: 1px solid rgba(226, 232, 240, .8);
+}
+.stat-card .stat-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stat-card .stat-value { margin-top: 4px; font-size: 28px; font-weight: 800; letter-spacing: -.03em; }
+.stat-card .stat-hint { font-size: 11px; color: var(--muted); }
+.stat-card.is-online .stat-value { color: var(--ok); }
+.stat-card.is-revoked .stat-value { color: var(--danger); }
+.stat-card.is-offline .stat-value { color: var(--muted); }
+
+.card {
+  background: var(--panel);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  border: 1px solid rgba(226, 232, 240, .8);
+  padding: 20px;
+  margin-bottom: 18px;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.card-head h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+.card-head .hint { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+
+.form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.form-row .field { margin-bottom: 0; flex: 1 1 220px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.form-grid .field-full { grid-column: 1 / -1; }
+
+.table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th {
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: #f8fafc;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+th:first-child { border-radius: 8px 0 0 8px; }
+th:last-child { border-radius: 0 8px 8px 0; }
+td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+tbody tr:hover { background: #f8fafc; }
+tbody tr:last-child td { border-bottom: 0; }
+td.empty { text-align: center; color: var(--muted); padding: 22px 12px; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: #f1f5f9;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #334155;
+}
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill-ok { background: #ecfdf5; color: #047857; }
+.pill-off { background: #f1f5f9; color: #64748b; }
+.pill-bad { background: #fef2f2; color: #b91c1c; }
+.pill-warn { background: #fffbeb; color: #b45309; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.code-box {
+  margin: 0;
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+.code-box:empty { display: none; }
+.result-line { margin-top: 12px; font-size: 12px; color: var(--muted); min-height: 16px; }
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  max-width: min(360px, calc(100vw - 40px));
+  padding: 11px 16px;
+  border-radius: 11px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 14px 34px rgba(2, 6, 23, .35);
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: opacity .18s, transform .18s;
+}
+.toast.show { opacity: 1; transform: none; }
+.toast.ok { background: #047857; }
+.toast.err { background: #b91c1c; }
+
+@media (max-width: 980px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .side-brand { border-bottom: 0; padding: 0; }
+  .side-brand small { display: none; }
+  .nav { flex-direction: row; flex: 1; order: 3; width: 100%; overflow-x: auto; }
+  .nav-label { display: none; }
+  .nav-item { width: auto; white-space: nowrap; padding: 8px 12px; }
+  .side-foot { margin: 0 0 0 auto; flex-direction: row; align-items: center; }
+  .side-foot .user-chip { display: none; }
+  .btn-logout { width: auto; padding: 8px 12px; }
+  .main { padding: 18px 14px 34px; }
+  .topbar h1 { font-size: 19px; }
+}
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-shell" hidden>
+  <div class="login-card">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+    </div>
+    <h1>Notif DO Admin</h1>
+    <p class="sub">Masukkan password admin untuk mengelola client dan mengirim notifikasi.</p>
+    <form id="loginForm" autocomplete="on">
+      <div class="field">
+        <label for="loginPass">Password</label>
+        <input id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+      </div>
+      <p id="loginError" class="login-error" role="alert"></p>
+      <button id="loginBtn" class="btn btn-primary btn-block" type="submit">Masuk</button>
+    </form>
+    <div class="login-foot">Notif DO &bull; Cloudflare Worker + Durable Object</div>
+  </div>
+</div>
+
+<div id="appView" class="app" hidden>
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </div>
+      <div>
+        <strong>Notif DO</strong>
+        <small>Admin Panel</small>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="Navigasi admin">
+      <div class="nav-label">Menu</div>
+      <button class="nav-item is-active" type="button" data-view="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        Dashboard
+      </button>
+      <button class="nav-item" type="button" data-view="clients">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Clients
+      </button>
+      <button class="nav-item" type="button" data-view="send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
+        Kirim Pesan
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="user-chip">
+        <div id="userAvatar" class="avatar">A</div>
+        <div class="meta">
+          <strong id="userName">-</strong>
+          <small>Administrator</small>
+        </div>
+      </div>
+      <button id="btnLogout" class="btn btn-logout" type="button">Logout</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="pageTitle">Dashboard</h1>
+        <p id="pageSub">Ringkasan client dan aktivitas notifikasi.</p>
+      </div>
+      <button id="btnRefresh" class="btn" type="button">Refresh Data</button>
+    </div>
+
+    <!-- Dashboard -->
+    <section id="view-dashboard" class="view is-active">
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-label">Total Client</div>
+          <div id="statTotal" class="stat-value">0</div>
+          <div class="stat-hint">Terdaftar di registry</div>
+        </div>
+        <div class="stat-card is-online">
+          <div class="stat-label">Online</div>
+          <div id="statOnline" class="stat-value">0</div>
+          <div class="stat-hint">Terhubung via WebSocket</div>
+        </div>
+        <div class="stat-card is-offline">
+          <div class="stat-label">Offline</div>
+          <div id="statOffline" class="stat-value">0</div>
+          <div class="stat-hint">Tidak sedang terhubung</div>
+        </div>
+        <div class="stat-card is-revoked">
+          <div class="stat-label">Revoked</div>
+          <div id="statRevoked" class="stat-value">0</div>
+          <div class="stat-hint">Lisensi dinonaktifkan</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Client Terbaru</h2>
+            <p class="hint">5 client terakhir yang terdaftar.</p>
+          </div>
+          <button class="btn btn-sm" type="button" data-goto="clients">Kelola Clients</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Client ID</th><th>Status</th><th>Last Seen</th></tr></thead>
+            <tbody id="dashClientsBody"><tr><td colspan="3" class="empty">Belum ada data.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Clients -->
+    <section id="view-clients" class="view">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Buat Lisensi / Token</h2>
+            <p class="hint">Token client ditandatangani HMAC dan dipakai agent untuk konek.</p>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="newClientId">Client ID</label>
+            <input id="newClientId" placeholder="contoh: pc-0001" autocomplete="off">
+          </div>
+          <button id="btnCreate" class="btn btn-primary" type="button">Buat Token</button>
+        </div>
+        <pre id="tokenOut" class="code-box" style="margin-top:14px"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Daftar Client</h2>
+            <p class="hint">Data registry + status realtime per client.</p>
+          </div>
+          <button id="btnRefreshClients" class="btn btn-sm" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Client ID</th><th>Source</th><th>Status</th><th>Revoked</th><th>Last Seen</th><th>Aksi</th></tr>
+            </thead>
+            <tbody id="clientsBody"><tr><td colspan="6" class="empty">Belum dimuat.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Detail Client</h2>
+            <p class="hint">Pilih tombol Detail pada salah satu client.</p>
+          </div>
+        </div>
+        <pre id="detailOut" class="code-box">Belum ada client dipilih.</pre>
+      </div>
+    </section>
+
+    <!-- Kirim Pesan -->
+    <section id="view-send" class="view">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Kirim Notifikasi</h2>
+            <p class="hint">Pesan langsung dikirim ke client; jika offline akan diantrekan (maks 1 pesan).</p>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="sendClientId">Client ID</label>
+            <input id="sendClientId" placeholder="pc-0001" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="sendTitle">Title (opsional)</label>
+            <input id="sendTitle" placeholder="Notifikasi">
+          </div>
+          <div class="field field-full">
+            <label for="sendAppId">App ID / AUMID (opsional)</label>
+            <input id="sendAppId" placeholder="Microsoft.Office.EXCEL.EXE.15">
+          </div>
+          <div class="field field-full">
+            <label for="sendMessage">Message</label>
+            <textarea id="sendMessage" rows="4" placeholder="Isi pesan..."></textarea>
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:14px">
+          <button id="btnSend" class="btn btn-primary" type="button">Kirim</button>
+          <span id="sendResult" class="result-line"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var clientList = [];
+  var currentView = 'dashboard';
+  var toastTimer = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtTime(ts) {
+    if (!ts) return '-';
+    try { return new Date(ts).toLocaleString('id-ID'); } catch (e) { return String(ts); }
+  }
+  function showToast(text, type) {
+    var el = $('toast');
+    el.textContent = text;
+    el.className = 'toast show' + (type ? ' ' + type : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = 'toast'; }, 3200);
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({ 'content-type': 'application/json' }, opts.headers || {});
+    var res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers: headers }));
+    var txt = await res.text();
+    var data;
+    try { data = JSON.parse(txt); } catch (e) { data = { raw: txt }; }
+    if (!res.ok) {
+      var err = new Error(data.error || data.detail || ('HTTP ' + res.status));
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function showLogin() {
+    $('appView').hidden = true;
+    $('loginView').hidden = false;
+    $('loginError').textContent = '';
+    $('loginPass').value = '';
+    setTimeout(function () { $('loginPass').focus(); }, 0);
+  }
+
+  function showApp(username) {
+    $('loginView').hidden = true;
+    $('appView').hidden = false;
+    $('userName').textContent = username || 'admin';
+    $('userAvatar').textContent = (username || 'A').charAt(0).toUpperCase();
+    navigate('dashboard');
+    loadClients();
+  }
+
+  var TITLES = {
+    dashboard: ['Dashboard', 'Ringkasan client dan aktivitas notifikasi.'],
+    clients: ['Clients', 'Kelola lisensi, token, revoke, dan data client.'],
+    send: ['Kirim Pesan', 'Kirim notifikasi ke client melalui webhook.']
+  };
+
+  function navigate(view) {
+    currentView = view;
+    var items = document.querySelectorAll('.nav-item[data-view]');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('is-active', items[i].getAttribute('data-view') === view);
+    }
+    var views = document.querySelectorAll('.view');
+    for (var k = 0; k < views.length; k++) {
+      views[k].classList.toggle('is-active', views[k].id === 'view-' + view);
+    }
+    var meta = TITLES[view] || TITLES.dashboard;
+    $('pageTitle').textContent = meta[0];
+    $('pageSub').textContent = meta[1];
+    if (view === 'dashboard' || view === 'clients') loadClients();
+  }
+
+  function statusPill(c) {
+    var lbl = c.revoked ? 'revoked' : (c.online ? 'online' : 'offline');
+    var cls = c.revoked ? 'pill-bad' : (c.online ? 'pill-ok' : 'pill-off');
+    return '<span class="pill ' + cls + '">' + lbl + '</span>';
+  }
+
+  function renderStats() {
+    var total = clientList.length;
+    var online = clientList.filter(function (c) { return c.online; }).length;
+    var revoked = clientList.filter(function (c) { return c.revoked; }).length;
+    $('statTotal').textContent = total;
+    $('statOnline').textContent = online;
+    $('statOffline').textContent = total - online;
+    $('statRevoked').textContent = revoked;
+  }
+
+  function renderDashboard() {
+    var rows = clientList.slice(0, 5).map(function (c) {
+      return '<tr><td><code>' + esc(c.client_id) + '</code></td><td>' + statusPill(c) + '</td><td class="muted">' + esc(fmtTime(c.last_seen_at)) + '</td></tr>';
+    }).join('');
+    $('dashClientsBody').innerHTML = rows || '<tr><td colspan="3" class="empty">Belum ada client.</td></tr>';
+  }
+
+  function renderClients() {
+    var rows = clientList.map(function (c) {
+      var id = esc(c.client_id);
+      return '<tr>' +
+        '<td><code>' + id + '</code></td>' +
+        '<td>' + esc(c.source || '-') + '</td>' +
+        '<td>' + statusPill(c) + '</td>' +
+        '<td>' + (c.revoked ? '<span class="pill pill-bad">revoked</span>' : '<span class="muted">tidak</span>') + '</td>' +
+        '<td class="muted small">' + esc(fmtTime(c.last_seen_at)) + '</td>' +
+        '<td><div class="actions">' +
+          '<button class="btn btn-sm" data-act="detail" data-id="' + id + '">Detail</button>' +
+          '<button class="btn btn-sm" data-act="copyid" data-id="' + id + '">Pilih</button>' +
+          '<button class="btn btn-sm" data-act="revoke" data-id="' + id + '">' + (c.revoked ? 'Unrevoke' : 'Revoke') + '</button>' +
+          '<button class="btn btn-sm" data-act="clear" data-id="' + id + '">Clear</button>' +
+          '<button class="btn btn-sm btn-danger" data-act="delete" data-id="' + id + '">Hapus</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    $('clientsBody').innerHTML = rows || '<tr><td colspan="6" class="empty">Belum ada client.</td></tr>';
+  }
+
+  async function loadClients() {
+    try {
+      var j = await api('/admin/api/clients', { method: 'GET' });
+      clientList = j.clients || [];
+      renderStats();
+      renderDashboard();
+      renderClients();
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      showToast('Gagal memuat client: ' + e.message, 'err');
+    }
+  }
+
+  async function createClient() {
+    var client_id = $('newClientId').value.trim();
+    if (!client_id) { showToast('client_id wajib diisi.', 'err'); return; }
+    try {
+      var j = await api('/admin/api/clients', { method: 'POST', body: JSON.stringify({ client_id: client_id }) });
+      var out = ['client_id: ' + j.client_id, 'token:', j.token].join(String.fromCharCode(10));
+      $('tokenOut').textContent = out;
+      $('sendClientId').value = j.client_id;
+      $('newClientId').value = '';
+      showToast('Token berhasil dibuat untuk ' + j.client_id, 'ok');
+      await loadClients();
+    } catch (e) {
+      showToast('Gagal buat token: ' + e.message, 'err');
+    }
+  }
+
+  async function sendMsg() {
+    var client_id = $('sendClientId').value.trim();
+    var message = $('sendMessage').value;
+    var title = $('sendTitle').value;
+    var app_id = $('sendAppId').value;
+    if (!client_id || !message.trim()) {
+      showToast('client_id dan message wajib diisi.', 'err');
+      return;
+    }
+    $('btnSend').disabled = true;
+    try {
+      var j = await api('/admin/api/send', {
+        method: 'POST',
+        body: JSON.stringify({ client_id: client_id, message: message, title: title || undefined, app_id: app_id || undefined })
+      });
+      $('sendResult').textContent = 'Respons: ' + JSON.stringify(j);
+      showToast('Pesan diproses.', 'ok');
+    } catch (e) {
+      $('sendResult').textContent = 'Gagal: ' + e.message;
+      showToast('Gagal kirim: ' + e.message, 'err');
+    } finally {
+      $('btnSend').disabled = false;
+    }
+  }
+
+  async function onAction(e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    try {
+      if (act === 'copyid') {
+        $('sendClientId').value = id;
+        showToast('Client dipilih: ' + id);
+        navigate('send');
+      }
+      if (act === 'detail') {
+        var j = await api('/admin/api/clients/' + encodeURIComponent(id), { method: 'GET' });
+        $('detailOut').textContent = JSON.stringify(j, null, 2);
+        showToast('Detail dimuat: ' + id, 'ok');
+      }
+      if (act === 'revoke') {
+        var isUnrevoke = btn.textContent.trim() === 'Unrevoke';
+        await api('/admin/api/clients/' + encodeURIComponent(id) + '/revoke', {
+          method: 'POST',
+          body: JSON.stringify({ revoke: !isUnrevoke, clear: false })
+        });
+        showToast((isUnrevoke ? 'Unrevoke' : 'Revoke') + ' berhasil: ' + id, 'ok');
+        await loadClients();
+      }
+      if (act === 'clear') {
+        if (!confirm('Clear data pending + snapshot untuk ' + id + '?')) return;
+        await api('/admin/api/clients/' + encodeURIComponent(id) + '/clear', { method: 'POST', body: '{}' });
+        showToast('Data dibersihkan: ' + id, 'ok');
+      }
+      if (act === 'delete') {
+        if (!confirm('Hapus ' + id + ' dari registry? (data DO ikut dibersihkan)')) return;
+        await api('/admin/api/clients/' + encodeURIComponent(id) + '?clear=1', { method: 'DELETE' });
+        showToast('Client dihapus: ' + id, 'ok');
+        await loadClients();
+      }
+    } catch (err) {
+      if (err.status === 401) { showLogin(); return; }
+      showToast('Aksi gagal: ' + err.message, 'err');
+    }
+  }
+
+  $('loginForm').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    $('loginError').textContent = '';
+    var password = $('loginPass').value;
+    if (!password) { $('loginError').textContent = 'Password wajib diisi.'; return; }
+    $('loginBtn').disabled = true;
+    try {
+      var j = await api('/admin/login', { method: 'POST', body: JSON.stringify({ password: password }) });
+      showApp(j.username);
+    } catch (e) {
+      if (e.status === 429) $('loginError').textContent = 'Terlalu banyak percobaan. Coba lagi beberapa menit.';
+      else if (e.status === 503) $('loginError').textContent = 'Login admin belum dikonfigurasi di server.';
+      else $('loginError').textContent = 'Password salah.';
+    } finally {
+      $('loginBtn').disabled = false;
+    }
+  });
+
+  $('btnLogout').addEventListener('click', async function () {
+    try { await api('/admin/logout', { method: 'POST', body: '{}' }); } catch (e) {}
+    clientList = [];
+    showLogin();
+  });
+
+  var navItems = document.querySelectorAll('.nav-item[data-view]');
+  for (var i = 0; i < navItems.length; i++) {
+    navItems[i].addEventListener('click', function () { navigate(this.getAttribute('data-view')); });
+  }
+  document.addEventListener('click', function (e) {
+    var jump = e.target.closest('[data-goto]');
+    if (jump) navigate(jump.getAttribute('data-goto'));
+  });
+
+  $('btnCreate').addEventListener('click', createClient);
+  $('btnSend').addEventListener('click', sendMsg);
+  $('btnRefresh').addEventListener('click', function () { loadClients(); showToast('Data dimuat ulang.'); });
+  $('btnRefreshClients').addEventListener('click', loadClients);
+  $('clientsBody').addEventListener('click', onAction);
+
+  (async function boot() {
+    try {
+      var me = await api('/admin/api/me', { method: 'GET' });
+      showApp(me.username);
+    } catch (e) {
+      showLogin();
+    }
+  })();
+})();
+</script>
+</body>
+</html>`;

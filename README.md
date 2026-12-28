@@ -42,7 +42,11 @@ Jika client offline: DO menyimpan **maks 1 pesan pending per client** (overwrite
 - `POST /admin/client/revoke` (Bearer `WEBHOOK_TOKEN`) body `{"client_id","revoke":true|false,"clear"?:boolean}`.
 - `POST /enroll` body `{"client_id","enroll_code"}` -> mint token client (butuh secret `ENROLL_CODE`).
 
-Admin API (Bearer `WEBHOOK_TOKEN`):
+Admin API (cookie sesi login admin atau Bearer `WEBHOOK_TOKEN`):
+- `POST /admin/login` body `{"password"}` -> set cookie sesi `HttpOnly; SameSite=Strict`.
+- `POST /admin/logout` -> hapus cookie sesi.
+- `GET /admin/api/me` -> cek sesi login aktif.
+- `POST /admin/api/send` -> kirim notifikasi dari GUI admin (body sama dengan `/send`).
 - `GET /admin/api/clients` -> list registry + status online/revoked.
 - `POST /admin/api/clients` body `{"client_id"}` -> buat/mint token.
 - `GET /admin/api/clients/:id` -> detail + status + info snapshot Dapodik.
@@ -50,24 +54,24 @@ Admin API (Bearer `WEBHOOK_TOKEN`):
 - `POST /admin/api/clients/:id/clear` -> hapus pending+snapshot DO.
 - `DELETE /admin/api/clients/:id?clear=1` -> hapus dari registry (opsional clear data DO).
 
-Catatan: `/send`, `/status`, `/dapodik/latest`, dan `/admin/api/*` memerlukan Bearer auth; `/ws` tanpa header Upgrade mengembalikan 426.
+Catatan: `/send`, `/status`, `/dapodik/latest`, dan `/admin/api/*` memerlukan auth (Bearer `WEBHOOK_TOKEN`, khusus `/admin/api/*` juga menerima cookie sesi login); `/ws` tanpa header Upgrade mengembalikan 426.
 
 ## Admin GUI
-- Buka `https://<worker>/admin`.
-- Masukkan `WEBHOOK_TOKEN` di halaman (disimpan di `sessionStorage` browser, dipakai sebagai Bearer ke API admin).
-- Fitur: list client, buat token/lisensi, detail, kirim pesan, revoke/unrevoke, clear data, hapus dari registry.
-- Registry client terpusat disimpan di DO singleton `__registry__` (binding DO yang sama). Client dicatat saat mint token admin, enroll, atau koneksi WS berhasil.
-
-## Admin GUI
-- Buka `https://<worker>/admin`.
-- Masukkan `WEBHOOK_TOKEN` di halaman (disimpan di `sessionStorage` browser, dipakai sebagai Bearer ke API admin).
-- Fitur: list client, buat token/lisensi, detail, kirim pesan, revoke/unrevoke, clear data, hapus dari registry.
+- Buka `https://<worker>/admin` -> tampil halaman login (password saja).
+- Setelah login: dashboard dengan sidebar (Dashboard, Clients, Kirim Pesan) + tombol logout.
+- Sesi disimpan di cookie `notif_admin_session` (HMAC, HttpOnly, SameSite=Strict, 8 jam). `WEBHOOK_TOKEN` tidak pernah diketik di browser.
+- Fitur: statistik client, list client, buat token/lisensi, detail, kirim pesan, revoke/unrevoke, clear data, hapus dari registry.
 - Registry client terpusat disimpan di DO singleton `__registry__` (binding DO yang sama). Client dicatat saat mint token admin, enroll, atau koneksi WS berhasil.
 
 ## Auth / token
-- `WEBHOOK_TOKEN`: secret Worker untuk endpoint backend/admin.
+- `WEBHOOK_TOKEN`: secret Worker untuk endpoint backend/admin (Bearer). Jangan diekspos ke browser.
 - `AGENT_SECRET`: secret Worker untuk tanda tangan token client (HMAC-SHA256, format `<client_id>.<base64url(signature)>`).
 - `ENROLL_CODE`: secret Worker untuk endpoint `/enroll`.
+- `ADMIN_PASSWORD_HASH`, `ADMIN_SESSION_SECRET`: password admin (hash) + secret penanda tangan cookie sesi. Hash password:
+  ```powershell
+  node scripts/hash-password.mjs "<password>"
+  ```
+  Simpan hasilnya sebagai `ADMIN_PASSWORD_HASH` di `.dev.vars` (lokal) atau `wrangler secret put ADMIN_PASSWORD_HASH` (produksi).
 - Generate token manual:
   ```powershell
   cd C:\Users\Fazriansyah\Project-AI\notif-do

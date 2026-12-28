@@ -1,6 +1,8 @@
 node_modules/
 .wrangler/
 .dev.vars
+.env
+.env.*
 secrets.json
 
 # berisi token client (jangan di-commit)

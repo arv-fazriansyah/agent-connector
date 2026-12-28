@@ -601,6 +601,61 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
     assert.equal(dd.ok, true);
   });
 
+  await t.test('admin login: kredensial salah ditolak, cookie tidak diset, logout hapus cookie', async () => {
+    const noAuthMe = await fetch(`${BASE}/admin/api/me`);
+    assert.equal(noAuthMe.status, 401);
+
+    const badJson = await fetch(`${BASE}/admin/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: 'bukan json',
+    });
+    assert.equal(badJson.status, 400);
+
+    const missing = await fetch(`${BASE}/admin/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missing.status, 400);
+
+    const wrong = await fetch(`${BASE}/admin/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'password-salah-uji' }),
+    });
+    assert.equal(wrong.status, 401);
+    const wj = await wrong.json();
+    assert.equal(wj.error, 'invalid_credentials');
+    assert.equal(wrong.headers.get('set-cookie'), null);
+
+    const logout = await fetch(`${BASE}/admin/logout`, { method: 'POST' });
+    assert.equal(logout.status, 200);
+    const setCookie = logout.headers.get('set-cookie') || '';
+    assert.match(setCookie, /notif_admin_session=;/);
+    assert.match(setCookie, /Max-Age=0/);
+    assert.match(setCookie, /HttpOnly/);
+  });
+
+  await t.test('admin api menolak tanpa sesi atau bearer, dashboard punya sidebar', async () => {
+    const list = await fetch(`${BASE}/admin/api/clients`);
+    assert.equal(list.status, 401);
+    const send = await fetch(`${BASE}/admin/api/send`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_id: 'pc-001', message: 'x' }),
+    });
+    assert.equal(send.status, 401);
+
+    const html = await (await fetch(`${BASE}/admin`)).text();
+    assert.match(html, /loginView/);
+    assert.match(html, /sidebar/);
+    assert.match(html, /Dashboard/);
+    assert.match(html, /Kirim Pesan/);
+    assert.match(html, /for="loginPass">Password</);
+    assert.doesNotMatch(html, /loginUser|name="username"/);
+  });
+
   for (const ws of wsClients) {
     if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close();
   }

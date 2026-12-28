@@ -14,14 +14,12 @@ use crate::winmod;
 /// tidak mematikan agent. Berganti (return) saat user memilih Exit.
 pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
     winmod::set_console_title("Notif Agent");
-    winmod::force_consolas_font(); // box-drawing ter-render benar, tanpa scrollbar
-    winmod::resize_console(WINDOW_COLS, WINDOW_ROWS); // auto-fit window ke konten
+    winmod::force_consolas_font(); // box-drawing ter-render benar
     winmod::enable_ansi(); // best-effort; aktifkan warna bila memang console
     loop {
         // Buang PID basi agar status bersih, lalu bersihkan layar dan cetak
         // ulang layar penuh (header + menu) agar output tidak menumpuk.
         winmod::prune_stale_pid();
-        winmod::resize_console(WINDOW_COLS, WINDOW_ROWS); // jaga ukuran pas konten
         winmod::clear_console();
         print_screen(cfg);
         eprint!("  {} {} ", winmod::c("1;96", ">"), winmod::c("1", "Pilih menu [1-4]:"));

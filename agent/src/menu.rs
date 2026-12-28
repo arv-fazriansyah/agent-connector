@@ -15,6 +15,7 @@ use crate::winmod;
 pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
     winmod::set_console_title("Notif Agent");
     winmod::force_consolas_font(); // box-drawing ter-render benar, tanpa scrollbar
+    winmod::resize_console(WINDOW_COLS, WINDOW_ROWS); // auto-fit window ke konten
     winmod::enable_ansi(); // best-effort; aktifkan warna bila memang console
     loop {
         // Buang PID basi agar status bersih, lalu bersihkan layar dan cetak
@@ -78,6 +79,12 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
 /// di border atas/bawah); `BOX_CONTENT` = area konten = `BOX_INNER - 2`.
 const BOX_INNER: usize = 36;
 const BOX_CONTENT: usize = 34; // = BOX_INNER - 2
+
+/// Lebar window = indent kiri (2) + border kiri/kanan (2) + BOX_INNER.
+const WINDOW_COLS: i16 = 2 + 2 + BOX_INNER as i16; // 40
+/// Tinggi window = 1 baris kosong awal + box INFO(5) + 1 kosong + box MENU(7)
+/// + 1 baris prompt = 15 baris.
+const WINDOW_ROWS: i16 = 15;
 
 /// Border atas box: `╭─ <TITLE> ────╮` (cyan).
 fn box_top(title: &str) -> String {

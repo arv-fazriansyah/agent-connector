@@ -260,22 +260,61 @@ pub fn force_consolas_font() {
             info.FontFamily = FF_MODERN | TMPF_TRUETYPE;
             info.FontWeight = 400;
             let _ = SetCurrentConsoleFontEx(h, 0, &info);
-            // Buffer = window -> disable scrollbar (output tak bisa di-scroll).
-            let mut csbi: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
-            if GetConsoleScreenBufferInfo(h, &mut csbi) != 0 {
-                let win = csbi.srWindow;
-                let _ = SetConsoleWindowInfo(h, 0, &win);
-                let size = COORD {
-                    x: win.Right - win.Left + 1,
-                    y: win.Bottom - win.Top + 1,
-                };
-                let _ = SetConsoleScreenBufferSize(h, size);
-            }
         }
     }
     #[cfg(not(windows))]
     {
         // Tidak ada console Windows untuk di-set.
+    }
+}
+
+/// Atur lebar & tinggi window console agar pas dengan konten, lalu set
+/// buffer-size = window-size (tanpa scrollbar). Dipakai menu untuk "auto-fit".
+/// Best-effort: no-op bila stdout bukan console (dipipe / daemon).
+pub fn resize_console(cols: i16, rows: i16) {
+    #[cfg(windows)]
+    {
+        use self::console_ffi::*;
+        const STD_OUTPUT_HANDLE: i32 = -11;
+        unsafe {
+            let h = GetStdHandle(STD_OUTPUT_HANDLE);
+            if h == 0 || cols <= 0 || rows <= 0 {
+                return;
+            }
+            let mut csbi: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+            if GetConsoleScreenBufferInfo(h, &mut csbi) == 0 {
+                return;
+            }
+            // Clamp ke ukuran maksimum window yang diizinkan layar/console.
+            let max = csbi.dwMaximumWindowSize;
+            let cols = cols.max(1).min(if max.x > 0 { max.x } else { cols });
+            let rows = rows.max(1).min(if max.y > 0 { max.y } else { rows });
+
+            // Urutan aman grow/shrink:
+            // 1) bila perlu membesar, perbesar buffer dulu (window tak boleh > buffer).
+            let cur = csbi.dwSize;
+            if cols > cur.x || rows > cur.y {
+                let grow = COORD {
+                    x: cols.max(cur.x),
+                    y: rows.max(cur.y),
+                };
+                let _ = SetConsoleScreenBufferSize(h, grow);
+            }
+            // 2) kecilkan/atur window ke ukuran target (origin 0,0).
+            let win = SMALL_RECT {
+                Left: 0,
+                Top: 0,
+                Right: cols - 1,
+                Bottom: rows - 1,
+            };
+            let _ = SetConsoleWindowInfo(h, 1, &win); // bAbsolute = 1
+            // 3) kunci buffer = window persis -> tanpa scrollbar, ukuran pas konten.
+            let _ = SetConsoleScreenBufferSize(h, COORD { x: cols, y: rows });
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (cols, rows);
     }
 }
 

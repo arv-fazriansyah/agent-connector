@@ -109,12 +109,23 @@ Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL
 
 # enroll eksplisit
 .\notif-do-agent.exe --enroll "<KODE_ENROLL>"
+
+# set token Dapodik (bisa digabung argumen lain; persist ke client.json)
+.\notif-do-agent.exe --dapodik-token "<DAPODIK_TOKEN>"
 ```
 
 Perilaku aktivasi:
 - Jika config sudah ada: argumen `--license/--enroll` tidak menimpa; agent langsung jalan.
-- Jika config belum ada: token/kode dipakai untuk aktivasi, config disimpan ke `%TEMP%\notif-do\client.json`.
+- Jika config belum ada: token/kode dipakai untuk aktivasi, config disimpan ke `client.json` di folder exe (fallback `%TEMP%\notif-do\client.json`).
 - Agent reconnect otomatis saat koneksi putus.
+
+Menyetel `dapodik_token` (untuk sync Dapodik) bisa lewat salah satu, prioritas tertinggi ke terendah:
+1. Argumen `--dapodik-token "<TOKEN>"` / `--dapodik-token=<TOKEN>` / `--token-dapodik`.
+2. Env `DAPODIK_TOKEN`.
+3. File `dapodik_token.txt` (isi token, boleh di folder exe atau `%TEMP%\notif-do\`).
+4. Saat aktivasi interaktif (double-click, config belum ada): agent bertanya `Token Dapodik (opsional, Enter untuk lewati)`.
+
+Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, jadi dipakai di run berikutnya. `dapodik_base_url` tetap default otomatis; bila port Dapodik berbeda, sesuaikan via `client.json`/env `DAPODIK_BASE_URL`.
 
 Hidden/autostart Windows: gunakan `dist/jalankan-agent.vbs` (menjalankan exe dari folder yang sama, window tersembunyi) dan taruh shortcut-nya di Startup (`shell:startup`).
 

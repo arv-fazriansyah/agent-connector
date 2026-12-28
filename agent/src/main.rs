@@ -55,6 +55,11 @@ fn arg_worker_url() -> Option<String> {
     std::env::var("NOTIF_WORKER_URL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+fn arg_dapodik_token() -> Option<String> {
+    // --dapodik-token / --dapodik-token=<v> / --token-dapodik
+    arg_value(&["--dapodik-token", "--token-dapodik", "--dapodik"])
+}
+
 fn prompt_line(prompt: &str) -> Result<String, String> {
     use std::io::{self, Write};
     eprint!("{}", prompt);
@@ -66,6 +71,17 @@ fn prompt_line(prompt: &str) -> Result<String, String> {
         return Err("input kosong".to_string());
     }
     Ok(v)
+}
+
+/// Seperti `prompt_line` tetapi input kosong diperbolehkan (kembali sebagai
+/// string kosong) untuk field opsional seperti token Dapodik.
+fn prompt_line_optional(prompt: &str) -> Result<String, String> {
+    use std::io::{self, Write};
+    eprint!("{}", prompt);
+    io::stderr().flush().ok();
+    let mut input = String::new();
+    io::stdin().read_line(&mut input).map_err(|e| format!("gagal membaca input: {e}"))?;
+    Ok(input.trim().to_string())
 }
 
 fn load_or_enroll() -> Result<Config, String> {
@@ -100,7 +116,7 @@ fn load_or_enroll() -> Result<Config, String> {
             eprintln!("Masukkan License, lalu Enter.");
             let input = prompt_line("License: ")?;
             let worker_url = arg_worker_url().unwrap_or_else(|| config::DEFAULT_WORKER_URL.to_string());
-            let cfg = if config::looks_like_token(&input) {
+            let mut cfg = if config::looks_like_token(&input) {
                 let mut cfg = config::config_from_token(&input)?;
                 cfg.worker_url = worker_url;
                 cfg
@@ -110,6 +126,18 @@ fn load_or_enroll() -> Result<Config, String> {
                 eprintln!("[enroll] mendaftar client_id={} ...", client_id);
                 config::enroll(&worker_url, &input, &client_id)?
             };
+            // Token Dapodik opsional: hanya ditanya bila belum disuplai via
+            // argumen/env/file (prioritas resolve_dapodik_token).
+            if config::resolve_dapodik_token(&arg_dapodik_token()).is_none() {
+                match prompt_line_optional("Token Dapodik (opsional, Enter untuk lewati): ") {
+                    Ok(v) => {
+                        if !v.is_empty() {
+                            cfg.dapodik_token = v;
+                        }
+                    }
+                    Err(e) => eprintln!("[config] lewati Token Dapodik: {e}"),
+                }
+            }
             let _path = config::save_config(&cfg)?;
             Ok(cfg)
         }
@@ -118,7 +146,7 @@ fn load_or_enroll() -> Result<Config, String> {
 
 #[tokio::main]
 async fn main() {
-    let cfg = match load_or_enroll() {
+    let mut cfg = match load_or_enroll() {
         Ok(cfg) => cfg,
         Err(err) => {
             eprintln!("[config] {err}");
@@ -128,6 +156,16 @@ async fn main() {
             std::process::exit(2);
         }
     };
+
+    // Terapkan dapodik_token dari sumber luar (arg/env/file) bila ada, lalu
+    // persist ke client.json agar dipakai di run berikutnya. Tidak menimpa
+    // nilai yang sudah terisi bila tidak ada sumber luar.
+    if let Some(dtok) = config::resolve_dapodik_token(&arg_dapodik_token()) {
+        cfg.dapodik_token = dtok;
+        if let Err(e) = config::save_config(&cfg) {
+            eprintln!("[config] gagal simpan dapodik_token: {e}");
+        }
+    }
 
 
 

@@ -192,7 +192,13 @@ pub fn generate_client_id() -> String {
 }
 
 pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
-    let path = temp_config_path().ok_or("tidak bisa menentukan folder TEMP")?;
+    // Simpan ke file config yang sama dengan yang dibaca (find_client_json),
+    // fallback ke folder TEMP bila config baru dibuat. Dengan begitu nilai
+    // dapodik_token yang di-set dari arg/env/prompt persist di lokasi yang
+    // akan dibaca lagi pada run berikutnya.
+    let path = find_client_json()
+        .or_else(temp_config_path)
+        .ok_or("tidak bisa menentukan lokasi simpan config")?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("gagal buat folder config: {e}"))?;
     }
@@ -291,6 +297,51 @@ pub fn enroll(worker_url: &str, enroll_code: &str, client_id: &str) -> Result<Co
     Ok(cfg)
 }
 
+/// Baca `dapodik_token` dari file `dapodik_token.txt` yang bisa ditaruh di
+/// folder exe atau `%TEMP%\notif-do\`. Mengembalikan None bila tidak ada.
+pub fn find_dapodik_token_file() -> Option<String> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("dapodik_token.txt"));
+        }
+    }
+    if let Some(dir) = temp_config_dir() {
+        candidates.push(dir.join("dapodik_token.txt"));
+    }
+    for p in candidates {
+        if p.is_file() {
+            if let Ok(s) = fs::read_to_string(&p) {
+                let v = s.trim().to_string();
+                if !v.is_empty() {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Tetapkan `dapodik_token` dengan prioritas: argument `--dapodik-token`
+/// > env `DAPODIK_TOKEN` > file `dapodik_token.txt`. Mengembalikan None bila
+/// ketiga sumber tidak ada. Dipakai oleh `main` untuk menimpa nilai cfg
+/// (termasuk jalur aktivasi/enroll yang belum membaca env) dan dipersist.
+pub fn resolve_dapodik_token(arg_value: &Option<String>) -> Option<String> {
+    if let Some(v) = arg_value {
+        let v = v.trim().to_string();
+        if !v.is_empty() {
+            return Some(v);
+        }
+    }
+    if let Ok(v) = env::var("DAPODIK_TOKEN") {
+        let v = v.trim().to_string();
+        if !v.is_empty() {
+            return Some(v);
+        }
+    }
+    find_dapodik_token_file()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,9 +430,6 @@ mod tests {
 
     #[test]
     fn build_config_dapodik_base_url_env_override_dan_trim_tailing_slash() {
-        let sig = "A".repeat(43);
-        let token = format!("pc-001.{sig}");
-        let cfg = build_config(None, None, Some(token.clone())).unwrap();
         // override env via process env tidak bisa diuji di sini; uji via file + trailing slash
         let file = r#"{"worker_url":"https://x","client_token":"pc-001.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","dapodik_base_url":"http://127.0.0.1:6774/WebService/"}"#;
         let cfg = build_config(Some(file), None, None).unwrap();
@@ -394,6 +442,31 @@ mod tests {
         let token = format!("pc-001.{sig}");
         let cfg = config_from_token(&token).unwrap();
         assert_eq!(cfg.dapodik_base_url, DEFAULT_DAPODIK_BASE_URL);
+    }
+
+    #[test]
+    fn resolve_dapodik_token_argumen_memenang() {
+        assert_eq!(
+            resolve_dapodik_token(&Some("  token-dari-arg  ".to_string())),
+            Some("token-dari-arg".to_string())
+        );
+        // Argumen kosong -> lanjut ke sumber lain (env/file). Di proses test keduanya
+        // biasanya kosong, maka hasilnya None.
+        let none = Option::<String>::None;
+        assert_eq!(resolve_dapodik_token(&none).is_some(), std::env::var("DAPODIK_TOKEN").map_or(false, |v| !v.trim().is_empty()));
+    }
+
+    #[test]
+    fn save_config_tetap_menyertakan_dapodik_token_jika_ada() {
+        // Hanya memeriksa perilaku build_config: nilai dapodik_token dari file terbaca
+        // dan dipertahankan, tanpa menulis ke filesystem.
+        let sig = "A".repeat(43);
+        let token = format!("pc-001.{sig}");
+        let file = format!(
+            r#"{{"worker_url":"https://x.workers.dev","client_token":"{token}","dapodik_token":"dapodik-dari-file"}}"#
+        );
+        let cfg = build_config(Some(&file), None, None).unwrap();
+        assert_eq!(cfg.dapodik_token, "dapodik-dari-file");
     }
 
     #[test]

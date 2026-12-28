@@ -268,6 +268,46 @@ pub fn force_consolas_font() {
     }
 }
 
+/// Jika proses berjalan di dalam Windows Terminal (WT_SESSION ter-set), relaunch
+/// diri sendiri di conhost.exe (console host klasik) agar resize WinAPI bekerja,
+/// lalu minta caller exit. Guard `NOTIF_IN_CONHOST=1` mencegah loop.
+/// Return true bila relaunch dilakukan (caller harus keluar).
+pub fn relaunch_in_conhost_if_wt() -> bool {
+    #[cfg(windows)]
+    {
+        if std::env::var_os("NOTIF_IN_CONHOST").is_some() {
+            return false; // sudah di conhost relaunch, jangan loop
+        }
+        if std::env::var_os("WT_SESSION").is_none() {
+            return false; // bukan Windows Terminal
+        }
+        let exe = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(_) => return false,
+        };
+        let conhost = std::path::PathBuf::from(r"C:\Windows\System32\conhost.exe");
+        if !conhost.exists() {
+            return false;
+        }
+        // conhost.exe -- <exe> [args...]
+        let mut cmd = std::process::Command::new(&conhost);
+        cmd.arg("--").arg(&exe);
+        // teruskan argumen asli (kecuali arg0)
+        for a in std::env::args_os().skip(1) {
+            cmd.arg(a);
+        }
+        cmd.env("NOTIF_IN_CONHOST", "1");
+        match cmd.spawn() {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Atur lebar & tinggi window console agar pas dengan konten, lalu set
 /// buffer-size = window-size (tanpa scrollbar). Dipakai menu untuk "auto-fit".
 /// Best-effort: no-op bila stdout bukan console (dipipe / daemon).

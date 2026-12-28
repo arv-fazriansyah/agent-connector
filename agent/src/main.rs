@@ -241,6 +241,14 @@ async fn main() {
         ctl.stop();
         sup.abort();
     } else {
+        // Jika dibuka di Windows Terminal (default terminal Win11), API resize
+        // console klasik tidak berlaku -> relaunch di conhost.exe (host klasik)
+        // agar window bisa auto-fit. Guard env NOTIF_IN_CONHOST mencegah loop.
+        if winmod::relaunch_in_conhost_if_wt() {
+            ctl.stop();
+            sup.abort();
+            return;
+        }
         // Interaktif: menu berperan sebagai pengendali worker background (bukan
         // menjalankan WS sendiri). Bisukan log background agar tampilan bersih.
         ws::set_quiet(true);

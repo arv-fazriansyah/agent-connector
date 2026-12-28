@@ -16,6 +16,22 @@ use crate::config::Config;
 use crate::messages::parse_notification;
 use crate::notify;
 
+// Log `[ws]/[dapodik]/[toast]/[parse]` bisa dibisukan (mode menu, agar tampilan
+// tidak terisi oleh log background).
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Bisukan (`true`) atau nyatakan log background. Global, dibaca tiap cetak.
+pub fn set_quiet(quiet: bool) {
+    QUIET.store(quiet, Ordering::Relaxed);
+}
+
+/// Cetak log `[tag] msg` hanya saat tidak quiet.
+fn log(tag: &str, msg: &str) {
+    if !QUIET.load(Ordering::Relaxed) {
+        eprintln!("[{tag}] {msg}");
+    }
+}
+
 // State koneksi WS (dibaca menu/status).
 pub const STATE_STOPPED: u8 = 0;
 pub const STATE_CONNECTING: u8 = 1;
@@ -90,7 +106,7 @@ async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), S
         return Err(format!("handshake ditolak: HTTP {}", status));
     }
 
-    eprintln!("[ws] connected");
+    log("ws", "connected");
     let (mut write, mut read) = ws_stream.split();
     ctl.state.store(STATE_CONNECTED, Ordering::Relaxed);
     *ctl.last_error.lock().unwrap() = String::new();
@@ -104,13 +120,13 @@ async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), S
             Ok(Ok(snapshot)) => {
                 let msg = serde_json::json!({ "type": "dapodik_sync", "data": snapshot });
                 if let Err(e) = write.send(Message::Text(msg.to_string().into())).await {
-                    eprintln!("[dapodik] gagal kirim sync: {e}");
+                    log("dapodik", &format!("gagal kirim sync: {e}"));
                 } else {
-                    eprintln!("[dapodik] snapshot terkirim");
+                    log("dapodik", "snapshot terkirim");
                 }
             }
-            Ok(Err(e)) => eprintln!("[dapodik] {e}"),
-            Err(e) => eprintln!("[dapodik] task error: {e}"),
+            Ok(Err(e)) => log("dapodik", &e),
+            Err(e) => log("dapodik", &format!("task error: {e}")),
         }
     }
 
@@ -139,15 +155,15 @@ async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), S
                                 .await
                                 {
                                     Ok(Ok(())) => {}
-                                    Ok(Err(e)) => eprintln!("[toast] {e}"),
-                                    Err(join_err) => eprintln!("[toast panic] {join_err}"),
+                                    Ok(Err(e)) => log("toast", &e),
+                                    Err(join_err) => log("toast", &format!("panic {join_err}")),
                                 }
                             }
-                            Err(e) => eprintln!("[parse] {e}"),
+                            Err(e) => log("parse", &e),
                         }
                     }
                     Some(Ok(Message::Close(_))) => {
-                        eprintln!("[ws] server closed");
+                        log("ws", "server closed");
                         return Ok(());
                     }
                     Some(Ok(Message::Ping(data))) => {
@@ -191,9 +207,9 @@ pub async fn supervise(cfg: Arc<Mutex<Config>>, ctl: WsControl) {
             }
             Err(err) => {
                 *ctl.last_error.lock().unwrap() = err.clone();
-                eprintln!("[ws] error: {err}");
+                log("ws", &format!("error: {err}"));
                 let delay = backoff_delay(attempt);
-                eprintln!("[ws] reconnect dalam {delay:?}");
+                log("ws", &format!("reconnect dalam {delay:?}"));
                 sleep(delay).await;
                 attempt = attempt.saturating_add(1);
             }

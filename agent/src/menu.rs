@@ -37,6 +37,12 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
             }
             "2" => {
                 ctl.stop();
+                // Simetris dgn [1]: stop session sekaligus hapus autostart,
+                // supaya off = benar-benar tak auto-run lagi saat login.
+                match winmod::remove_autostart() {
+                    Ok(()) => eprintln!("[menu] autostart dihapus -> tak auto-run lagi"),
+                    Err(e) => eprintln!("[menu] WS stop, tapi gagal hapus autostart: {e}"),
+                }
             }
             "3" => {
                 set_dapodik(cfg);

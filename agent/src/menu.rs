@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
 use crate::config::{save_config, Config};
+use crate::winmod;
 use crate::ws::WsControl;
 
 /// Jalankan loop menu. `cfg` adalah config bersama (dibaca/ditulis supervisor & menu),
@@ -12,10 +13,12 @@ use crate::ws::WsControl;
 pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
     // Otomatis mulai (connect) saat menu dibuka.
     ctl.start();
-    print_header(cfg);
 
     loop {
-        print_menu(ctl, cfg);
+        // Bersihkan layar lalu cetak ulang layar penuh (header + menu),
+        // agar output tidak menumpuk antar iterasi.
+        winmod::clear_console();
+        print_screen(ctl, cfg);
         eprint!("> ");
         io::stderr().flush().ok();
         let line = match read_line() {
@@ -26,13 +29,13 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
         match choice {
             "1" => {
                 ctl.start();
-                eprintln!("[menu] mulai / resume WebSocket");
             }
             "2" => {
                 ctl.stop();
-                eprintln!("[menu] WebSocket dihentikan (process tetap hidup)");
             }
             "3" => {
+                // Blok status tampil di bawah menu; dihapus otomatis saat
+                // input berikutnya (clear di awal iterasi).
                 print_status(ctl, cfg);
             }
             "4" => {
@@ -43,27 +46,24 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
                 ctl.stop();
                 break;
             }
-            "" => {} // Enter kosong: ulang prompt
+            "" => {} // Enter kosong: tahan layar, ulang prompt
             _ => eprintln!("[menu] pilihan tidak dikenal, coba 1-5"),
         }
     }
 }
 
-fn print_header(cfg: &Arc<Mutex<Config>>) {
+/// Cetak satu layar penuh: header + menu. Dipanggil setelah `clear_console()`.
+fn print_screen(ctl: &WsControl, cfg: &Arc<Mutex<Config>>) {
     let c = cfg.lock().unwrap();
+    let dapodik = if c.dapodik_token.trim().is_empty() {
+        "tidak diset"
+    } else {
+        "diset"
+    };
     eprintln!("=== Notif Agent ===");
     eprintln!("client_id : {}", c.client_id);
     eprintln!("worker    : {}", c.worker_url);
     eprintln!();
-}
-
-fn print_menu(ctl: &WsControl, cfg: &Arc<Mutex<Config>>) {
-    let c = cfg.lock().unwrap();
-    let dapodik = if c.dapodik_token.trim().is_empty() {
-        "tidak diset".to_string()
-    } else {
-        "diset".to_string()
-    };
     eprintln!("Status   : {} | Dapodik token: {dapodik}", ctl.status_line());
     eprintln!(
         " [1] Start   – sambung/resume WebSocket\n \

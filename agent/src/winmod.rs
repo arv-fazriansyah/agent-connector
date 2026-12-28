@@ -76,3 +76,109 @@ pub fn hide_console_window() {
         // Tidak ada console window yang bisa disembunyikan.
     }
 }
+
+/// Bersihkan layar console (WinAPI langsung, tanpa dependency / tanpa proses `cls`).
+/// Dipakai menu untuk tidak menumpuk output antar iterasi.
+/// Saat stdout bukan console (dipipe / daemon), ini no-op yang aman.
+pub fn clear_console() {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetStdHandle(nStdHandle: i32) -> isize;
+            fn GetConsoleScreenBufferInfo(
+                hConsoleOutput: isize,
+                lpConsoleScreenBufferInfo: *mut CONSOLE_SCREEN_BUFFER_INFO,
+            ) -> i32;
+            fn FillConsoleOutputCharacterA(
+                hConsoleOutput: isize,
+                cCharacter: u8,
+                nLength: i32,
+                dwWriteCoordinate: u32,
+                lpNumberOfCharsWritten: *mut i32,
+            ) -> i32;
+            fn FillConsoleOutputAttribute(
+                hConsoleOutput: isize,
+                wAttribute: u16,
+                nLength: i32,
+                dwWriteCoordinate: u32,
+                lpNumberOfCharsWritten: *mut i32,
+            ) -> i32;
+            fn SetConsoleCursorPosition(hConsoleOutput: isize, dwCursorPosition: u32) -> i32;
+        }
+
+        #[repr(C)]
+        struct COORD {
+            x: i16,
+            y: i16,
+        }
+
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        struct SMALL_RECT {
+            Left: i16,
+            Top: i16,
+            Right: i16,
+            Bottom: i16,
+        }
+
+        // Struktur sesuai SDK terkini (Windows 11 menambah member ke-6).
+        // Dideklarasikan penuh agar buffer lokal cukup besar dan tidak overflow
+        // saat OS menulis struktur ke handle; member tak terpakai tak pernah dibaca.
+        #[repr(C)]
+        #[allow(non_snake_case)]
+        struct CONSOLE_SCREEN_BUFFER_INFO {
+            dwSize: COORD,
+            dwCursorPosition: COORD,
+            wAttributes: u16,
+            srWindow: SMALL_RECT,
+            dwMaximumWindowSize: COORD,
+            dwMaximumCursorSize: COORD,
+        }
+
+        const STD_OUTPUT_HANDLE: i32 = -11;
+
+        unsafe {
+            let handle = GetStdHandle(STD_OUTPUT_HANDLE);
+            if handle == 0 {
+                return;
+            }
+            let mut info = CONSOLE_SCREEN_BUFFER_INFO {
+                dwSize: COORD { x: 0, y: 0 },
+                dwCursorPosition: COORD { x: 0, y: 0 },
+                wAttributes: 0,
+                srWindow: SMALL_RECT {
+                    Left: 0,
+                    Top: 0,
+                    Right: 0,
+                    Bottom: 0,
+                },
+                dwMaximumWindowSize: COORD { x: 0, y: 0 },
+                dwMaximumCursorSize: COORD { x: 0, y: 0 },
+            };
+            if GetConsoleScreenBufferInfo(handle, &mut info) == 0 {
+                // stdout bukan console (dipipe / daemon) -> tak bisa clear, no-op aman.
+                return;
+            }
+            let cols = info.dwSize.x;
+            let rows = info.dwSize.y;
+            if cols <= 0 || rows <= 0 {
+                return;
+            }
+            let total = (cols as i32) * (rows as i32);
+            let mut written: i32 = 0;
+            // 1) isi seluruh buffer dengan spasi
+            let _ = FillConsoleOutputCharacterA(handle, 0x20, total, 0, &mut written);
+            // 2) kembalikan atribut default (warna/atribut teks)
+            let _ = FillConsoleOutputAttribute(handle, info.wAttributes, total, 0, &mut written);
+            // 3) geser kursor ke (0,0)
+            let _ = SetConsoleCursorPosition(handle, 0);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        // Fallback best-effort: emit ANSI clear screen + home.
+        use std::io::Write;
+        let _ = write!(std::io::stderr(), "\x1b[2J\x1b[H");
+        let _ = std::io::stderr().flush();
+    }
+}

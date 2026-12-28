@@ -177,7 +177,7 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
 
     eprintln!();
     // Box 1: INFO
-    eprintln!("{}", box_top("NOTIF AGENT"));
+    eprintln!("{}", box_top("NOTIF AGENT  v1.0"));
     eprintln!(
         "{}",
         kv_row("Klien", &client_id, &winmod::c("1;97", &client_id))

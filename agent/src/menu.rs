@@ -28,6 +28,12 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
         match choice {
             "1" => {
                 ctl.start();
+                // Sekalian daftarkan autostart (idempotent): agent jadi persisten
+                // (hidden + auto-connect) tiap login. Client tak perlu langkah lain.
+                match winmod::autostart_cmdline().and_then(|c| winmod::set_autostart(&c)) {
+                    Ok(()) => eprintln!("[menu] autostart terdaftar -> agent auto-hidden tiap login"),
+                    Err(e) => eprintln!("[menu] WS jalan, tapi gagal daftar autostart: {e}"),
+                }
             }
             "2" => {
                 ctl.stop();

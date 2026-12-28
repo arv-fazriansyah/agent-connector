@@ -36,20 +36,14 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
                 // Spawn worker background terpisah (detached, tanpa window): tutup
                 // menu tak mematikan agent. Guard: jangan spawn dobel bila sudah aktif.
                 match winmod::read_background_pid().filter(|p| winmod::is_process_alive(*p)) {
-                    Some(pid) => eprintln!("[menu] background sudah aktif (PID {pid})"),
+                    Some(_) => {}
                     None => {
                         winmod::remove_background_pid(); // bersihkan PID basi
-                        match winmod::spawn_background() {
-                            Ok(pid) => eprintln!("[menu] background aktif (PID {pid}) -> tetap jalan walau menu ditutup"),
-                            Err(e) => eprintln!("[menu] gagal spawn background: {e}"),
-                        }
+                        let _ = winmod::spawn_background();
                     }
                 }
                 // Sekalian daftarkan autostart (persist: auto-hidden tiap login).
-                match winmod::autostart_cmdline().and_then(|c| winmod::set_autostart(&c)) {
-                    Ok(()) => eprintln!("[menu] autostart terdaftar -> auto-hidden tiap login"),
-                    Err(e) => eprintln!("[menu] background jalan, tapi gagal daftar autostart: {e}"),
-                }
+                let _ = winmod::autostart_cmdline().and_then(|c| winmod::set_autostart(&c));
             }
             "2" => {
                 // Hentikan worker background (kill via PID) + hapus autostart

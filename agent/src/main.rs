@@ -1,10 +1,13 @@
 mod config;
 mod dapodik;
 mod messages;
+mod menu;
 mod notify;
+mod winmod;
 mod ws;
 
 use config::Config;
+use std::sync::{Arc, Mutex};
 
 fn arg_value(names: &[&str]) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -60,6 +63,26 @@ fn arg_dapodik_token() -> Option<String> {
     arg_value(&["--dapodik-token", "--token-dapodik", "--dapodik"])
 }
 
+fn has_flag(names: &[&str]) -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().any(|a| names.iter().any(|n| a == *n))
+}
+
+/// Mode headless/background: tanpa menu, auto-connect, window tersembunyi.
+fn is_daemon() -> bool {
+    has_flag(&["--daemon", "--headless", "--background"])
+}
+
+/// Daftarkan autostart sekali lalu keluar (tanpa menjalankan agent).
+fn wants_autostart() -> bool {
+    has_flag(&["--autostart", "--install"])
+}
+
+/// Hapus autostart sekali lalu keluar.
+fn wants_remove_autostart() -> bool {
+    has_flag(&["--remove-autostart", "--uninstall"])
+}
+
 fn prompt_line(prompt: &str) -> Result<String, String> {
     use std::io::{self, Write};
     eprint!("{}", prompt);
@@ -84,7 +107,7 @@ fn prompt_line_optional(prompt: &str) -> Result<String, String> {
     Ok(input.trim().to_string())
 }
 
-fn load_or_enroll() -> Result<Config, String> {
+fn load_or_enroll(interactive: bool) -> Result<Config, String> {
     let license = arg_license();
 
     // Jika --license/--enroll diberikan: pakai config yang sudah ada kalau ada,
@@ -110,7 +133,12 @@ fn load_or_enroll() -> Result<Config, String> {
     // Normal: load dari file/env
     match Config::load() {
         Ok(cfg) => Ok(cfg),
-        Err(_err) => {
+        Err(err) => {
+            if !interactive {
+                return Err(format!(
+                    "tidak ada config ({err}); jalankan agent interaktif sekali (tanpa --daemon) untuk aktivasi"
+                ));
+            }
             // Tidak ada config: minta lisensi/token secara interaktif (untuk UX double-click).
             eprintln!("=== Notif Agent - Aktivasi ===");
             eprintln!("Masukkan License, lalu Enter.");
@@ -146,13 +174,43 @@ fn load_or_enroll() -> Result<Config, String> {
 
 #[tokio::main]
 async fn main() {
-    let mut cfg = match load_or_enroll() {
+    // Flag one-shot admin: daftar / hapus autostart lalu keluar (tanpa menjalankan agent).
+    if wants_autostart() {
+        match winmod::autostart_cmdline().and_then(|cmd| winmod::set_autostart(&cmd)) {
+            Ok(()) => {
+                let cmd = winmod::autostart_cmdline().unwrap_or_default();
+                eprintln!("[autostart] terdaftar: {cmd}");
+                eprintln!("[autostart] agent akan berjalan otomatis (headless, tersembunyi) saat user login.");
+                eprintln!("[autostart] hapus dengan: agent.exe --remove-autostart");
+            }
+            Err(e) => {
+                eprintln!("[autostart] gagal: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if wants_remove_autostart() {
+        match winmod::remove_autostart() {
+            Ok(()) => eprintln!("[autostart] entri autostart dihapus."),
+            Err(e) => {
+                eprintln!("[autostart] gagal hapus: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    let daemon = is_daemon();
+    let mut cfg = match load_or_enroll(!daemon) {
         Ok(cfg) => cfg,
         Err(err) => {
             eprintln!("[config] {err}");
-            eprintln!("Tekan Enter untuk keluar...");
-            let mut s = String::new();
-            let _ = std::io::stdin().read_line(&mut s);
+            if !daemon {
+                eprintln!("Tekan Enter untuk keluar...");
+                let mut s = String::new();
+                let _ = std::io::stdin().read_line(&mut s);
+            }
             std::process::exit(2);
         }
     };
@@ -167,12 +225,28 @@ async fn main() {
         }
     }
 
+    // Config & kontrol bersama untuk supervisor WS dan menu.
+    let shared: Arc<Mutex<Config>> = Arc::new(Mutex::new(cfg));
+    let ctl = ws::WsControl::new();
+    let mut sup = tokio::spawn(ws::supervise(shared.clone(), ctl.clone()));
 
-
-    tokio::select! {
-        _ = ws::run_forever(&cfg) => {}
-        _ = tokio::signal::ctrl_c() => {
-            eprintln!("[agent] berhenti (Ctrl+C)");
+    if daemon {
+        // Headless: tersembunyi + auto-connect; berhenti saat Ctrl+C / logoff.
+        winmod::hide_console_window();
+        ctl.start();
+        tokio::select! {
+            _ = &mut sup => {}
+            _ = tokio::signal::ctrl_c() => eprintln!("[agent] berhenti (Ctrl+C)"),
         }
+        ctl.stop();
+        sup.abort();
+    } else {
+        // Interaktif: tampilkan menu di terminal (spawn_blocking agar tidak
+        // memblokir worker runtime saat membaca stdin).
+        let shared2 = shared.clone();
+        let ctl2 = ctl.clone();
+        tokio::task::spawn_blocking(move || menu::run_menu(&shared2, &ctl2)).await.ok();
+        ctl.stop();
+        sup.abort();
     }
 }

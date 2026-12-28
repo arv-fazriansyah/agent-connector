@@ -1,11 +1,67 @@
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::sleep;
-use tokio_tungstenite::{connect_async, tungstenite::protocol::Message, tungstenite::http::Request, tungstenite::client::IntoClientRequest};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        http::Request,
+        protocol::Message,
+    },
+    tungstenite::client::IntoClientRequest,
+};
 use futures_util::{SinkExt, StreamExt};
 
 use crate::config::Config;
 use crate::messages::parse_notification;
 use crate::notify;
+
+// State koneksi WS (dibaca menu/status).
+pub const STATE_STOPPED: u8 = 0;
+pub const STATE_CONNECTING: u8 = 1;
+pub const STATE_CONNECTED: u8 = 2;
+
+/// Kontrol bersama untuk loop WS: bisa di-start/stop dari menu/daemon.
+#[derive(Clone)]
+pub struct WsControl {
+    pub running: Arc<AtomicBool>,
+    pub state: Arc<AtomicU8>,
+    pub last_message: Arc<Mutex<String>>,
+    pub last_error: Arc<Mutex<String>>,
+}
+
+impl WsControl {
+    pub fn new() -> Self {
+        Self {
+            running: Arc::new(AtomicBool::new(false)),
+            state: Arc::new(AtomicU8::new(STATE_STOPPED)),
+            last_message: Arc::new(Mutex::new(String::new())),
+            last_error: Arc::new(Mutex::new(String::new())),
+        }
+    }
+
+    pub fn start(&self) {
+        self.running.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stop(&self) {
+        self.running.store(false, Ordering::Relaxed);
+        self.state.store(STATE_STOPPED, Ordering::Relaxed);
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Relaxed)
+    }
+
+    /// Baris status pendek untuk menu/terminal.
+    pub fn status_line(&self) -> String {
+        match self.state.load(Ordering::Relaxed) {
+            STATE_CONNECTING => "connecting...".to_string(),
+            STATE_CONNECTED => "connected".to_string(),
+            _ => "stopped".to_string(),
+        }
+    }
+}
 
 fn backoff_delay(attempt: u32) -> Duration {
     let base = 1u64;
@@ -20,27 +76,10 @@ fn build_ws_request(cfg: &Config) -> Result<Request<()>, String> {
     Ok(request)
 }
 
-pub async fn run_forever(cfg: &Config) {
-    let mut attempt = 0;
-    loop {
-        match connect_once(cfg).await {
-            Ok(()) => {
-                eprintln!("[ws] connection ended gracefully");
-                return; // normal close
-            }
-            Err(err) => {
-                eprintln!("[ws] error: {err}");
-            }
-        }
-        let delay = backoff_delay(attempt);
-        eprintln!("[ws] reconnect dalam {delay:?}");
-        sleep(delay).await;
-        attempt = attempt.saturating_add(1);
-    }
-}
-
-async fn connect_once(cfg: &Config) -> Result<(), String> {
-    let request = build_ws_request(cfg)?;
+/// Sambung sekali, sync Dapodik, lalu loop baca sampai close/error/stop.
+async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), String> {
+    let c = cfg.lock().unwrap().clone();
+    let request = build_ws_request(&c)?;
     let (ws_stream, response) = connect_async(request)
         .await
         .map_err(|e| format!("gagal connect WebSocket: {e}"))?;
@@ -53,11 +92,13 @@ async fn connect_once(cfg: &Config) -> Result<(), String> {
 
     eprintln!("[ws] connected");
     let (mut write, mut read) = ws_stream.split();
+    ctl.state.store(STATE_CONNECTED, Ordering::Relaxed);
+    *ctl.last_error.lock().unwrap() = String::new();
 
     // Sync Dapodik sekali saat connect/reconnect (tanpa polling)
-    if !cfg.dapodik_base_url.trim().is_empty() && !cfg.dapodik_token.trim().is_empty() {
-        let base = cfg.dapodik_base_url.clone();
-        let token = cfg.dapodik_token.clone();
+    if !c.dapodik_base_url.trim().is_empty() && !c.dapodik_token.trim().is_empty() {
+        let base = c.dapodik_base_url.clone();
+        let token = c.dapodik_token.clone();
         let sync_result = tokio::task::spawn_blocking(move || crate::dapodik::fetch_snapshot(&base, &token)).await;
         match sync_result {
             Ok(Ok(snapshot)) => {
@@ -73,6 +114,9 @@ async fn connect_once(cfg: &Config) -> Result<(), String> {
         }
     }
 
+    // Poller untuk deteksi stop + keep-alive Ping tiap 60 detik.
+    let mut poll = tokio::time::interval(Duration::from_millis(500));
+    let mut ticks = 0u32;
     loop {
         tokio::select! {
             msg = read.next() => {
@@ -82,9 +126,10 @@ async fn connect_once(cfg: &Config) -> Result<(), String> {
                             Ok(notif) => {
                                 let title = notif.title;
                                 let message = notif.message;
+                                *ctl.last_message.lock().unwrap() = format!("{title}: {message}");
                                 // app_id dari pesan, fallback ke config
                                 let app_id = if notif.app_id.is_empty() {
-                                    cfg.app_id.clone()
+                                    c.app_id.clone()
                                 } else {
                                     notif.app_id
                                 };
@@ -113,9 +158,44 @@ async fn connect_once(cfg: &Config) -> Result<(), String> {
                     None => return Err("WebSocket closed by server".to_string()),
                 }
             }
-            _ = sleep(Duration::from_secs(60)) => {
-                // Keep-alive Ping
-                write.send(Message::Ping(vec![].into())).await.map_err(|e| format!("ping gagal: {e}"))?;
+            _ = poll.tick() => {
+                ticks += 1;
+                // Keep-alive Ping tiap ~60 detik
+                if ticks % 120 == 0 {
+                    write.send(Message::Ping(vec![].into())).await.map_err(|e| format!("ping gagal: {e}"))?;
+                }
+                // Stop diminta dari menu/daemon: keluar dengan rapi.
+                if !ctl.is_running() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
+/// Supervisor: sambung ulang selama `running` true; idle saat `running` false.
+/// Tidak berhenti sendiri (dihentikan pembuat task-nya saat app exit).
+pub async fn supervise(cfg: Arc<Mutex<Config>>, ctl: WsControl) {
+    let mut attempt = 0u32;
+    loop {
+        if !ctl.is_running() {
+            ctl.state.store(STATE_STOPPED, Ordering::Relaxed);
+            sleep(Duration::from_millis(300)).await;
+            attempt = 0;
+            continue;
+        }
+        ctl.state.store(STATE_CONNECTING, Ordering::Relaxed);
+        match connect_once(&cfg, &ctl).await {
+            Ok(()) => {
+                attempt = 0;
+            }
+            Err(err) => {
+                *ctl.last_error.lock().unwrap() = err.clone();
+                eprintln!("[ws] error: {err}");
+                let delay = backoff_delay(attempt);
+                eprintln!("[ws] reconnect dalam {delay:?}");
+                sleep(delay).await;
+                attempt = attempt.saturating_add(1);
             }
         }
     }
@@ -168,5 +248,17 @@ mod tests {
             dapodik_token: String::new(),
         };
         assert!(build_ws_request(&cfg).is_err());
+    }
+
+    #[test]
+    fn ws_control_default_stopped() {
+        let ctl = WsControl::new();
+        assert!(!ctl.is_running());
+        assert_eq!(ctl.status_line(), "stopped");
+        ctl.start();
+        assert!(ctl.is_running());
+        ctl.stop();
+        assert!(!ctl.is_running());
+        assert_eq!(ctl.status_line(), "stopped");
     }
 }

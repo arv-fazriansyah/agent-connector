@@ -101,8 +101,16 @@ Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL
 
 ## Menjalankan agent
 ```powershell
-# aktivasi interaktif (double-click juga bisa)
+# Mode interaktif: tampilkan MENU di terminal (double-click juga bisa)
 .\notif-do-agent.exe
+
+# Mode daemon/headless: tanpa menu, auto-connect, window tersembunyi (untuk background/autostart)
+.\notif-do-agent.exe --daemon
+
+# Daftar autostart user (agent jalan otomatis saat login, headless) -- lalu keluar
+.\notif-do-agent.exe --autostart
+# Hapus autostart -- lalu keluar
+.\notif-do-agent.exe --remove-autostart
 
 # aktivasi via argumen (token per-PC atau kode enroll)
 .\notif-do-agent.exe --license "<TOKEN_ATAU_KODE_ENROLL>"
@@ -113,6 +121,19 @@ Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL
 # set token Dapodik (bisa digabung argumen lain; persist ke client.json)
 .\notif-do-agent.exe --dapodik-token "<DAPODIK_TOKEN>"
 ```
+
+### Menu interaktif (tanpa `--daemon`)
+Saat dijalankan tanpa `--daemon`, agent menampilkan menu di terminal (WebSocket langsung menyala):
+```
+=== Notif Agent ===
+Status   : connected | Dapodik token: diset
+ [1] Start   – sambung/resume WebSocket
+ [2] Stop    – putuskan WebSocket (process tetap hidup, tinggal di menu)
+ [3] Status  – detail koneksi & pesan terakhir
+ [4] Dapodik – set token Dapodik (persist, aktif saat sambungan berikutnya)
+ [5] Exit    – tutup agent
+```
+`Stop` memutus koneksi tapi process tetap di menu; `Start` menyambung ulang. Auto-reconnect tetap aktif selama status = connected.
 
 Perilaku aktivasi:
 - Jika config sudah ada: argumen `--license/--enroll` tidak menimpa; agent langsung jalan.
@@ -127,7 +148,12 @@ Menyetel `dapodik_token` (untuk sync Dapodik) bisa lewat salah satu, prioritas t
 
 Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, jadi dipakai di run berikutnya. `dapodik_base_url` tetap default otomatis; bila port Dapodik berbeda, sesuaikan via `client.json`/env `DAPODIK_BASE_URL`.
 
-Hidden/autostart Windows: gunakan `dist/jalankan-agent.vbs` (menjalankan exe dari folder yang sama, window tersembunyi) dan taruh shortcut-nya di Startup (`shell:startup`).
+### Background / autostart (tanpa script bantu)
+- `--daemon`: agent jalan headless (tanpa menu, auto-connect, window tersembunyi via WinAPI). Cocok untuk dijalankan di background.
+- `--autostart`: mendaftarkan `"<path-exe>" --daemon` ke registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sehingga agent **otomatis** berjalan (headless) setiap user login. Tidak membuat file script/shortcut.
+- `--remove-autostart`: hapus entri autostart tersebut.
+
+Mengapa bukan service Windows: service jalan di Session 0 (terisolasi dari desktop) sehingga tidak bisa menampilkan toast di desktop user. Autostart per-user (registry `Run`) justru cara yang benar untuk agent notifikasi desktop — ia jalan di session user saat login.
 
 ## Build & test
 Worker (Node):

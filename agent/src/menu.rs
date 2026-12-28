@@ -47,25 +47,17 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
             }
             "2" => {
                 // Hentikan worker background (kill via PID) + hapus autostart
-                // (simetris dgn [1]: off = benar-benar tak auto-run lagi saat login).
-                match winmod::stop_background() {
-                    Ok(msg) => eprintln!("[menu] {msg}"),
-                    Err(e) => eprintln!("[menu] {e}"),
-                }
-                match winmod::remove_autostart() {
-                    Ok(()) => eprintln!("[menu] autostart dihapus -> tak auto-run lagi"),
-                    Err(e) => eprintln!("[menu] gagal hapus autostart: {e}"),
-                }
+                let _ = winmod::stop_background();
+                let _ = winmod::remove_autostart();
             }
             "3" => {
                 set_dapodik(cfg);
             }
             "4" => {
-                eprintln!("[agent] keluar (background tetap jalan bila sudah [1])");
                 break;
             }
             "" => {} // Enter kosong: tahan layar, ulang prompt
-            _ => eprintln!("[menu] pilihan tidak dikenal, coba 1-4"),
+            _ => {}
         }
     }
 }

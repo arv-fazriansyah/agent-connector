@@ -10,10 +10,9 @@ use crate::ws::WsControl;
 
 /// Jalankan loop menu. `cfg` adalah config bersama (dibaca/ditulis supervisor & menu),
 /// `ctl` untuk mengontrol loop WS. Berganti (return) saat user memilih Exit.
+/// Tidak auto-start: WS tetap `stopped` saat menu dibuka; sambung hanya saat
+/// user memilih [1] Start (perilaku yang diinginkan untuk double-click).
 pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
-    // Otomatis mulai (connect) saat menu dibuka.
-    ctl.start();
-
     loop {
         // Bersihkan layar lalu cetak ulang layar penuh (header + menu),
         // agar output tidak menumpuk antar iterasi.

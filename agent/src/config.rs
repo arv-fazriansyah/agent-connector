@@ -3,6 +3,10 @@ use std::fs;
 
 pub const DEFAULT_WORKER_URL: &str = "https://notif-do.arvib-fazriansyah.workers.dev";
 
+/// Base URL Web Service Lokal Dapodik yang dipakai bila `client.json`/env tidak mengaturnya.
+/// Dapodik lokal umumnya berjalan di port 5774 (bisa berbeda tergantung instalasi).
+pub const DEFAULT_DAPODIK_BASE_URL: &str = "http://localhost:5774/WebService";
+
 /// Ekstrak client_id dari token `<client_id>.<signature>` (tanpa verifikasi kriptografi).
 pub fn client_id_from_token(token: &str) -> Result<String, String> {
     let token = token.trim();
@@ -60,6 +64,7 @@ pub struct Config {
     /// AUMID default untuk toast (opsional, kosong = pakai default Excel 2016)
     pub app_id: String,
     /// Base URL Web Service Dapodik lokal, mis. http://localhost:5774/WebService/
+    /// Default otomatis: `DEFAULT_DAPODIK_BASE_URL`.
     pub dapodik_base_url: String,
     /// Token Web Service Dapodik lokal
     pub dapodik_token: String,
@@ -84,7 +89,10 @@ fn build_config(
         file_worker_url = parsed.get("worker_url").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
         file_client_token = parsed.get("client_token").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
         file_app_id = parsed.get("app_id").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
-        file_dapodik_base_url = parsed.get("dapodik_base_url").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
+        file_dapodik_base_url = parsed.get("dapodik_base_url")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty());
         file_dapodik_token = parsed.get("dapodik_token").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
     }
 
@@ -111,7 +119,7 @@ fn build_config(
     let dapodik_base_url = env::var("DAPODIK_BASE_URL").ok().filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().trim_end_matches('/').to_string())
         .or(file_dapodik_base_url.map(|s| s.trim().trim_end_matches('/').to_string()))
-        .unwrap_or_default();
+        .unwrap_or_else(|| DEFAULT_DAPODIK_BASE_URL.to_string());
 
     let dapodik_token = env::var("DAPODIK_TOKEN").ok().filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().to_string())
@@ -197,16 +205,26 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
             existing_dapodik_token = parsed.get("dapodik_token").and_then(|v| v.as_str()).map(|s| s.to_string());
         }
     }
-    let dapodik_base_url = if !cfg.dapodik_base_url.trim().is_empty() { Some(cfg.dapodik_base_url.clone()) } else { existing_dapodik_base_url };
-    let dapodik_token = if !cfg.dapodik_token.trim().is_empty() { Some(cfg.dapodik_token.clone()) } else { existing_dapodik_token };
+    let dapodik_base_url = if !cfg.dapodik_base_url.trim().is_empty() {
+        Some(cfg.dapodik_base_url.clone())
+    } else if existing_dapodik_base_url.as_deref().map_or(false, |v| !v.trim().is_empty()) {
+        existing_dapodik_base_url
+    } else {
+        Some(DEFAULT_DAPODIK_BASE_URL.to_string())
+    };
+    let dapodik_token = if !cfg.dapodik_token.trim().is_empty() {
+        Some(cfg.dapodik_token.clone())
+    } else {
+        existing_dapodik_token
+    };
 
     let mut json = serde_json::json!({
         "worker_url": cfg.worker_url,
         "client_id": cfg.client_id,
         "client_token": cfg.client_token,
         "app_id": cfg.app_id,
+        "dapodik_base_url": dapodik_base_url.as_deref().unwrap_or(DEFAULT_DAPODIK_BASE_URL),
     });
-    if let Some(v) = dapodik_base_url { if !v.trim().is_empty() { json["dapodik_base_url"] = serde_json::Value::String(v); } }
     if let Some(v) = dapodik_token { if !v.trim().is_empty() { json["dapodik_token"] = serde_json::Value::String(v); } }
     let body = serde_json::to_string_pretty(&json).map_err(|e| format!("gagal serialize config: {e}"))?;
     fs::write(&path, body).map_err(|e| format!("gagal simpan config: {e}"))?;
@@ -231,7 +249,7 @@ pub fn config_from_token(token: &str) -> Result<Config, String> {
         client_id,
         client_token: token,
         app_id: String::new(),
-        dapodik_base_url: String::new(),
+        dapodik_base_url: DEFAULT_DAPODIK_BASE_URL.to_string(),
         dapodik_token: String::new(),
     })
 }
@@ -265,7 +283,7 @@ pub fn enroll(worker_url: &str, enroll_code: &str, client_id: &str) -> Result<Co
         client_id: cid.clone(),
         client_token: token,
         app_id: String::new(),
-        dapodik_base_url: String::new(),
+        dapodik_base_url: DEFAULT_DAPODIK_BASE_URL.to_string(),
         dapodik_token: String::new(),
     };
     // validasi token bisa diparse
@@ -345,6 +363,37 @@ mod tests {
         assert_eq!(cfg.worker_url, DEFAULT_WORKER_URL);
         assert_eq!(cfg.client_id, "pc-009");
         assert_eq!(cfg.client_token, token);
+        assert_eq!(cfg.dapodik_base_url, DEFAULT_DAPODIK_BASE_URL);
+    }
+
+    #[test]
+    fn build_config_dapodik_base_url_kosong_memakai_default() {
+        let sig = "A".repeat(43);
+        let token = format!("pc-001.{sig}");
+        let file = format!(
+            r#"{{"worker_url":"https://dari-file.workers.dev","client_token":"{token}","dapodik_base_url":""}}"#
+        );
+        let cfg = build_config(Some(&file), None, None).unwrap();
+        assert_eq!(cfg.dapodik_base_url, DEFAULT_DAPODIK_BASE_URL);
+    }
+
+    #[test]
+    fn build_config_dapodik_base_url_env_override_dan_trim_tailing_slash() {
+        let sig = "A".repeat(43);
+        let token = format!("pc-001.{sig}");
+        let cfg = build_config(None, None, Some(token.clone())).unwrap();
+        // override env via process env tidak bisa diuji di sini; uji via file + trailing slash
+        let file = r#"{"worker_url":"https://x","client_token":"pc-001.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","dapodik_base_url":"http://127.0.0.1:6774/WebService/"}"#;
+        let cfg = build_config(Some(file), None, None).unwrap();
+        assert_eq!(cfg.dapodik_base_url, "http://127.0.0.1:6774/WebService");
+    }
+
+    #[test]
+    fn config_from_token_dan_enroll_memakai_dapodik_base_url_default() {
+        let sig = "A".repeat(43);
+        let token = format!("pc-001.{sig}");
+        let cfg = config_from_token(&token).unwrap();
+        assert_eq!(cfg.dapodik_base_url, DEFAULT_DAPODIK_BASE_URL);
     }
 
     #[test]

@@ -570,13 +570,13 @@ code {
         <div class="card-head">
           <div>
             <h2>Kirim Notifikasi</h2>
-            <p class="hint">Pesan langsung dikirim ke client; jika offline akan diantrekan (maks 1 pesan).</p>
+            <p class="hint">Kosongkan Client ID untuk mengirim ke semua client. Client online langsung menerima; offline diantrekan (maks 1 pesan); revoked dilewati.</p>
           </div>
         </div>
         <div class="form-grid">
           <div class="field">
-            <label for="sendClientId">Client ID</label>
-            <input id="sendClientId" placeholder="pc-0001" autocomplete="off">
+            <label for="sendClientId">Client ID (opsional)</label>
+            <input id="sendClientId" placeholder="Kosongkan untuk kirim ke semua client" autocomplete="off">
           </div>
           <div class="field">
             <label for="sendTitle">Title (opsional)</label>
@@ -759,18 +759,25 @@ code {
     var message = $('sendMessage').value;
     var title = $('sendTitle').value;
     var app_id = $('sendAppId').value;
-    if (!client_id || !message.trim()) {
-      showToast('client_id dan message wajib diisi.', 'err');
+    if (!message.trim()) {
+      showToast('Message wajib diisi.', 'err');
       return;
     }
     $('btnSend').disabled = true;
     try {
+      var payload = { message: message, title: title || undefined, app_id: app_id || undefined };
+      if (client_id) payload.client_id = client_id;
       var j = await api('/admin/api/send', {
         method: 'POST',
-        body: JSON.stringify({ client_id: client_id, message: message, title: title || undefined, app_id: app_id || undefined })
+        body: JSON.stringify(payload)
       });
-      $('sendResult').textContent = 'Respons: ' + JSON.stringify(j);
-      showToast('Pesan diproses.', 'ok');
+      if (j.broadcast) {
+        $('sendResult').textContent = 'Broadcast selesai: total ' + j.total + ', delivered ' + j.delivered + ', queued ' + j.queued + ', revoked dilewati ' + j.skipped_revoked + ', gagal ' + j.failed;
+        showToast('Broadcast terkirim ke ' + j.total + ' client.', 'ok');
+      } else {
+        $('sendResult').textContent = 'Respons: ' + JSON.stringify(j);
+        showToast('Pesan diproses.', 'ok');
+      }
     } catch (e) {
       $('sendResult').textContent = 'Gagal: ' + e.message;
       showToast('Gagal kirim: ' + e.message, 'err');

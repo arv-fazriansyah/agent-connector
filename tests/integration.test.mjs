@@ -601,6 +601,80 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
     assert.equal(dd.ok, true);
   });
 
+  await t.test('admin api send: client_id kosong -> broadcast ke semua client (revoked dilewati)', async () => {
+    const suffix = Date.now();
+    const idOn = `bc-on-${suffix}`;
+    const idOff = `bc-off-${suffix}`;
+    const idRev = `bc-rev-${suffix}`;
+    const bearer = { 'content-type': 'application/json', authorization: `Bearer ${WEBHOOK_TOKEN}` };
+
+    // Dua client terdaftar via admin api (offline), satu di-revoke; satu lagi online via WS
+    for (const id of [idOff, idRev]) {
+      const created = await fetch(`${BASE}/admin/api/clients`, {
+        method: 'POST',
+        headers: bearer,
+        body: JSON.stringify({ client_id: id }),
+      });
+      assert.equal(created.status, 200);
+    }
+    const rev = await fetch(`${BASE}/admin/api/clients/${idRev}/revoke`, {
+      method: 'POST',
+      headers: bearer,
+      body: JSON.stringify({ revoke: true }),
+    });
+    assert.equal(rev.status, 200);
+
+    const wsOn = await openClient(idOn, await signClientToken(AGENT_SECRET, idOn));
+    wsClients.push(wsOn);
+    await new Promise((r) => setTimeout(r, 500));
+
+    const res = await fetch(`${BASE}/admin/api/send`, {
+      method: 'POST',
+      headers: bearer,
+      body: JSON.stringify({ title: 'Broadcast', message: 'Halo semua' }),
+    });
+    assert.equal(res.status, 200);
+    const j = await res.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.broadcast, true);
+    assert.ok(j.total >= 3);
+    assert.ok(j.delivered >= 1);
+    assert.ok(j.queued >= 1);
+    assert.ok(j.skipped_revoked >= 1);
+    assert.equal(j.failed, 0);
+
+    const byId = Object.fromEntries((j.results || []).map((r) => [r.client_id, r]));
+    assert.equal(byId[idOn]?.delivered, 1);
+    assert.equal(byId[idOff]?.queued, 1);
+    assert.equal(byId[idRev]?.skipped, true);
+
+    assert.deepEqual(await wsOn.nextMessage(), { title: 'Broadcast', message: 'Halo semua', app_id: '' });
+
+    // Client offline menerima pesan broadcast sebagai pending saat connect
+    const wsOff = await openClient(idOff, await signClientToken(AGENT_SECRET, idOff));
+    wsClients.push(wsOff);
+    assert.deepEqual(await wsOff.nextMessage(), { title: 'Broadcast', message: 'Halo semua', app_id: '' });
+
+    // Broadcast tanpa message tetap ditolak
+    const noMsg = await fetch(`${BASE}/admin/api/send`, {
+      method: 'POST',
+      headers: bearer,
+      body: JSON.stringify({ client_id: idOn }),
+    });
+    assert.equal(noMsg.status, 400);
+    assert.equal((await noMsg.json()).error, 'invalid_payload');
+
+    // Kirim ke satu client dengan client_id terisi tetap jalan
+    const single = await fetch(`${BASE}/admin/api/send`, {
+      method: 'POST',
+      headers: bearer,
+      body: JSON.stringify({ client_id: idOn, message: 'Khusus satu' }),
+    });
+    assert.equal(single.status, 200);
+    assert.deepEqual(await single.json(), { ok: true, delivered: 1 });
+    assert.deepEqual(await wsOn.nextMessage(), { title: 'Notifikasi', message: 'Khusus satu', app_id: '' });
+  });
+
   await t.test('admin login: kredensial salah ditolak, cookie tidak diset, logout hapus cookie', async () => {
     const noAuthMe = await fetch(`${BASE}/admin/api/me`);
     assert.equal(noAuthMe.status, 401);

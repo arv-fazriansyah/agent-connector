@@ -544,7 +544,8 @@ export default {
         }
       }
 
-      // POST /admin/api/send: kirim notifikasi dari GUI admin (auth sesi/cookie)
+      // POST /admin/api/send: kirim notifikasi dari GUI admin (auth sesi/cookie).
+      // client_id kosong/tidak dikirim -> broadcast ke semua client registry (revoked dilewati).
       if (request.method === 'POST' && url.pathname === '/admin/api/send') {
         let body;
         try {
@@ -556,18 +557,77 @@ export default {
         if (contentLength && parseInt(contentLength, 10) > 16 * 1024) {
           return jsonResponse({ error: 'payload_too_large' }, 413);
         }
-        const validated = validateNotification(body);
+
+        const rawClientId = body?.client_id == null ? '' : String(body.client_id).trim();
+
+        // Kirim ke satu client
+        if (rawClientId) {
+          const validated = validateNotification(body);
+          if (!validated.ok) {
+            return jsonResponse({ error: validated.error, detail: validated.detail }, 400);
+          }
+          const { clientId, title, message, appId } = validated.value;
+          const stub = env.CLIENTS.getByName(clientId);
+          const result = await stub.fetch(new Request(new URL('/internal/send', url.origin), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ title, message, appId }),
+          }));
+          return result;
+        }
+
+        // Broadcast ke semua client
+        const validated = validateNotification({ ...body, client_id: 'broadcast' });
         if (!validated.ok) {
           return jsonResponse({ error: validated.error, detail: validated.detail }, 400);
         }
-        const { clientId, title, message, appId } = validated.value;
-        const stub = env.CLIENTS.getByName(clientId);
-        const result = await stub.fetch(new Request(new URL('/internal/send', url.origin), {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ title, message, appId }),
-        }));
-        return result;
+        const { title, message, appId } = validated.value;
+
+        const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
+        const regJson = await regRes.json();
+        const clients = regJson.clients || [];
+
+        let delivered = 0;
+        let queued = 0;
+        let skippedRevoked = 0;
+        let failed = 0;
+        const results = [];
+
+        for (const c of clients) {
+          const clientId = c.client_id;
+          if (c.revoked) {
+            skippedRevoked += 1;
+            results.push({ client_id: clientId, ok: true, skipped: true, reason: 'revoked' });
+            continue;
+          }
+          try {
+            const stub = env.CLIENTS.getByName(clientId);
+            const r = await stub.fetch(new Request(new URL('/internal/send', url.origin), {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ title, message, appId }),
+            }));
+            const j = await r.json();
+            delivered += j.delivered || 0;
+            queued += j.queued || 0;
+            if (!r.ok) failed += 1;
+            results.push({ client_id: clientId, ...j, ok: r.ok });
+          } catch {
+            failed += 1;
+            results.push({ client_id: clientId, ok: false, error: 'send_failed' });
+          }
+        }
+
+        return jsonResponse({
+          ok: true,
+          broadcast: true,
+          total: clients.length,
+          delivered,
+          queued,
+          skipped_revoked: skippedRevoked,
+          failed,
+          results,
+        });
       }
 
       // GET /admin/api/clients

@@ -46,7 +46,7 @@ Admin API (cookie sesi login admin atau Bearer `WEBHOOK_TOKEN`):
 - `POST /admin/login` body `{"password"}` -> set cookie sesi `HttpOnly; SameSite=Strict`.
 - `POST /admin/logout` -> hapus cookie sesi.
 - `GET /admin/api/me` -> cek sesi login aktif.
-- `POST /admin/api/send` -> kirim notifikasi dari GUI admin (body sama dengan `/send`).
+- `POST /admin/api/send` -> kirim notifikasi dari GUI admin (body sama dengan `/send`). Jika `client_id` kosong/tidak dikirim -> broadcast ke semua client registry (revoked dilewati, offline diantrekan); respons berisi ringkasan `total`, `delivered`, `queued`, `skipped_revoked`, `failed`, `results`.
 - `GET /admin/api/clients` -> list registry + status online/revoked.
 - `POST /admin/api/clients` body `{"client_id"}` -> buat/mint token.
 - `GET /admin/api/clients/:id` -> detail + status + info snapshot Dapodik.
@@ -60,7 +60,7 @@ Catatan: `/send`, `/status`, `/dapodik/latest`, dan `/admin/api/*` memerlukan au
 - Buka `https://<worker>/admin` -> tampil halaman login (password saja).
 - Setelah login: dashboard dengan sidebar (Dashboard, Clients, Kirim Pesan) + tombol logout.
 - Sesi disimpan di cookie `notif_admin_session` (HMAC, HttpOnly, SameSite=Strict, 8 jam). `WEBHOOK_TOKEN` tidak pernah diketik di browser.
-- Fitur: statistik client, list client, buat token/lisensi, detail, kirim pesan, revoke/unrevoke, clear data, hapus dari registry.
+- Fitur: statistik client, list client, buat token/lisensi, detail, kirim pesan (Client ID kosong = broadcast ke semua client), revoke/unrevoke, clear data, hapus dari registry.
 - Registry client terpusat disimpan di DO singleton `__registry__` (binding DO yang sama). Client dicatat saat mint token admin, enroll, atau koneksi WS berhasil.
 
 ## Auth / token
@@ -96,6 +96,8 @@ Lokasi dibaca: folder exe → parent exe → `%TEMP%\notif-do\client.json` → `
 Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL`, `DAPODIK_TOKEN`, `NOTIF_ENROLL_CODE`, `NOTIF_LICENSE`.
 
 `app_id` adalah Windows AppUserModelID untuk icon toast (default Excel 2016+ `.EXE.15`).
+
+`dapodik_base_url` terisi otomatis default `http://localhost:5774/WebService` bila tidak di-set via `client.json`/env; yang perlu diisi hanya `dapodik_token` (token aplikasi yang dibuat Dapodik). Sesuaikan port bila instalasi Dapodik memakai port lain.
 
 ## Menjalankan agent
 ```powershell

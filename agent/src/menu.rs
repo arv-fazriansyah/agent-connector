@@ -13,6 +13,8 @@ use crate::winmod;
 /// autostart. Karena worker adalah proses terpisah (PID sendiri), menutup menu
 /// tidak mematikan agent. Berganti (return) saat user memilih Exit.
 pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
+    winmod::set_console_title("Notif Agent");
+    winmod::force_consolas_font(); // box-drawing ter-render benar, tanpa scrollbar
     winmod::enable_ansi(); // best-effort; aktifkan warna bila memang console
     loop {
         // Buang PID basi agar status bersih, lalu bersihkan layar dan cetak
@@ -20,7 +22,7 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
         winmod::prune_stale_pid();
         winmod::clear_console();
         print_screen(cfg);
-        eprint!("  {}", winmod::c("36", "> "));
+        eprint!("  {} {} ", winmod::c("1;96", ">"), winmod::c("1", "Pilih menu [1-4]:"));
         io::stderr().flush().ok();
         let line = match read_line() {
             Some(l) => l,
@@ -72,52 +74,123 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
     }
 }
 
-/// Cetak satu layar penuh ber-seksi (header + info + menu). Dipanggil setelah
-/// `clear_console()`; memakai warna bila console mendukung (lihat winmod::c).
+/// Dimensi box: `BOX_INNER` = jumlah char antar dua `│` (sama dengan jumlah `─`
+/// di border atas/bawah); `BOX_CONTENT` = area konten = `BOX_INNER - 2`.
+const BOX_INNER: usize = 48;
+const BOX_CONTENT: usize = 46; // = BOX_INNER - 2
+
+/// Border atas box: `╭─ <TITLE> ────╮` (cyan).
+fn box_top(title: &str) -> String {
+    let prefix = if title.is_empty() { String::new() } else { format!("─ {title} ") };
+    let rem = BOX_INNER.saturating_sub(prefix.chars().count());
+    format!("  {}", winmod::c("96", &format!("╭{prefix}{}╮", "─".repeat(rem))))
+}
+
+/// Border bawah box: `╰───────╯` (cyan).
+fn box_bottom() -> String {
+    format!("  {}", winmod::c("96", &format!("╰{}╯", "─".repeat(BOX_INNER))))
+}
+
+/// Garis pemisah dalam box: `├──────┤` (cyan).
+fn box_divider() -> String {
+    format!("  {}", winmod::c("96", &format!("├{}┤", "─".repeat(BOX_INNER))))
+}
+
+/// Satu baris isi box: `│ <colored>····· │`. `plain` (versi polos) dipakai hanya
+/// untuk menghitung lebar padding, sehingga baris tetap rata walau `colored`
+/// mengandung kode ANSI tak terlihat.
+fn box_row(plain: &str, colored: &str) -> String {
+    let pad = BOX_CONTENT.saturating_sub(plain.chars().count());
+    format!(
+        "  {} {} {}{}",
+        winmod::c("96", "│"),
+        colored,
+        " ".repeat(pad),
+        winmod::c("96", "│")
+    )
+}
+
+/// Baris key:value: `│  Klien   : nilai │`. Key abu-abu (padded 8), value berwarna.
+fn kv_row(key: &str, plain_val: &str, colored_val: &str) -> String {
+    let k = format!("{key:<8}");
+    let plain = format!("  {k}: {plain_val}");
+    let colored = format!("  {} {}", winmod::c("90", &format!("{k}:")), colored_val);
+    box_row(&plain, &colored)
+}
+
+/// Baris item menu: `│  [1]  Label   deskripsi │`. `[n]` berwarna, label putih,
+/// deskripsi abu-abu.
+fn menu_row(num: &str, num_code: &str, label: &str, desc: &str) -> String {
+    let lp = format!("{label:<8}");
+    let plain = format!("  {num}  {lp} {desc}");
+    let colored = format!(
+        "  {}  {} {}",
+        winmod::c(num_code, num),
+        winmod::c("1;97", &lp),
+        winmod::c("90", desc)
+    );
+    box_row(&plain, &colored)
+}
+
+/// Potong string (berdasar char) ke `max`, tambah `...` bila dipotong.
+fn trunc(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let taken: String = s.chars().take(max.saturating_sub(3)).collect();
+    format!("{taken}...")
+}
+
+/// Cetak satu layar penuh bergaya box-drawing (2 box: INFO + MENU), dipanggil
+/// setelah `clear_console()`. Warna dipakai hanya bila console mendukung (lihat
+/// `winmod::c`); saat di-pipe border tetap tercetak tapi tanpa kode warna.
 fn print_screen(cfg: &Arc<Mutex<Config>>) {
-    use winmod as w;
-
-    let (client_id, worker_url, dapodik, status, active) = {
+    let (client_id, worker_url, status_plain, status_colored, dap_plain, dap_colored) = {
         let c = cfg.lock().unwrap();
-        let dap = if c.dapodik_token.trim().is_empty() {
-            "tidak diset".to_string()
+        let client_id = trunc(&c.client_id, 30);
+        let worker_url = trunc(&c.worker_url, 34);
+        let has_dap = !c.dapodik_token.trim().is_empty();
+        let (dap_plain, dap_colored) = if has_dap {
+            ("diset", winmod::c("1;97", "diset"))
         } else {
-            "diset".to_string()
+            ("tidak diset", winmod::c("90", "tidak diset"))
         };
-        let pid = w::background_pid();
-        let status = match pid {
-            Some(p) => w::c("32", &format!("Aktif (PID {p})")),
-            None => w::c("90", "Mati"),
+        let (status_plain, status_colored) = match winmod::background_pid() {
+            Some(p) => {
+                let t = format!("● Aktif (PID {p})");
+                (t.clone(), winmod::c("1;92", &t))
+            }
+            None => {
+                let t = "○ Mati".to_string();
+                (t.clone(), winmod::c("90", &t))
+            }
         };
-        (c.client_id.clone(), c.worker_url.clone(), dap, status, pid.is_some())
+        (client_id, worker_url, status_plain, status_colored, dap_plain, dap_colored)
     };
 
-    let dot = if active {
-        w::c("32", "●")
-    } else {
-        w::c("90", "○")
-    };
-    // Kolom label selebar 9; ukur dari teks polos agar padding benar meski label
-    // diberi warna (kode ANSI tak ikut dihitung).
-    let lbl = |s: &str| format!("{}{}", w::c("36", s), " ".repeat(9 - s.len()));
-
-    eprintln!("\n  {}", w::c("1", "NOTIF AGENT"));
-    eprintln!("  {}", w::c("90", "controller notifikasi desktop"));
     eprintln!();
-    eprintln!("  {}: {}", lbl("Klien"), client_id);
-    eprintln!("  {}: {}", lbl("Worker"), worker_url);
-    eprintln!("  {}: {dot} {status}", lbl("Status"));
-    eprintln!("  {}: {}", lbl("Dapodik"), dapodik);
+    // Box 1: INFO
+    eprintln!("{}", box_top("NOTIF AGENT"));
+    eprintln!(
+        "{}",
+        kv_row("Klien", &client_id, &winmod::c("1;97", &client_id))
+    );
+    eprintln!(
+        "{}",
+        kv_row("Worker", &worker_url, &winmod::c("96", &worker_url))
+    );
+    eprintln!("{}", box_divider());
+    eprintln!("{}", kv_row("Status", &status_plain, &status_colored));
+    eprintln!("{}", kv_row("Dapodik", dap_plain, &dap_colored));
+    eprintln!("{}", box_bottom());
     eprintln!();
-    eprintln!("  {}", w::c("36", "Menu"));
-    let m1 = format!("   {}  {:<8} {}", w::c("1", "[1]"), "Start", "nyalakan background + daftarkan autostart");
-    let m2 = format!("   {}  {:<8} {}", w::c("1", "[2]"), "Stop", "hentikan background + hapus autostart");
-    let m3 = format!("   {}  {:<8} {}", w::c("1", "[3]"), "Dapodik", "set token Dapodik (persist)");
-    let m4 = format!("   {}  {:<8} {}", w::c("1", "[4]"), "Exit", "tutup menu");
-    eprintln!("{m1}");
-    eprintln!("{m2}");
-    eprintln!("{m3}");
-    eprintln!("{m4}");
+    // Box 2: MENU
+    eprintln!("{}", box_top("MENU"));
+    eprintln!("{}", menu_row("[1]", "1;92", "Start", "nyalakan bg + autostart"));
+    eprintln!("{}", menu_row("[2]", "1;91", "Stop", "hentikan + hapus autostart"));
+    eprintln!("{}", menu_row("[3]", "1;96", "Dapodik", "set token (persist)"));
+    eprintln!("{}", menu_row("[4]", "1;93", "Exit", "tutup menu"));
+    eprintln!("{}", box_bottom());
 }
 
 /// Tanya token Dapodik baru, perbarui config bersama + persist ke file.

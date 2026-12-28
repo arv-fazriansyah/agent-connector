@@ -79,64 +79,93 @@ pub fn hide_console_window() {
     }
 }
 
+/// FFI console (WinAPI) yang dipakai bersama `clear_console` &
+/// `force_consolas_font`. Disatukan di satu tempat agar tidak ada deklarasi
+/// `extern` dobel (yang memicu warning "redeclared with a different signature").
+#[cfg(windows)]
+#[allow(non_snake_case)]
+mod console_ffi {
+    #[repr(C)]
+    pub struct COORD {
+        pub x: i16,
+        pub y: i16,
+    }
+    #[repr(C)]
+    pub struct SMALL_RECT {
+        pub Left: i16,
+        pub Top: i16,
+        pub Right: i16,
+        pub Bottom: i16,
+    }
+    /// Struktur sesuai SDK terkini (Windows 11 menambah `dwMaximumCursorSize`).
+    /// Dideklarasikan penuh agar buffer lokal cukup besar; member tak terpakai
+    /// tak pernah dibaca.
+    #[repr(C)]
+    pub struct CONSOLE_SCREEN_BUFFER_INFO {
+        pub dwSize: COORD,
+        pub dwCursorPosition: COORD,
+        pub wAttributes: u16,
+        pub srWindow: SMALL_RECT,
+        pub dwMaximumWindowSize: COORD,
+        pub dwMaximumCursorSize: COORD,
+    }
+    #[repr(C)]
+    pub struct CONSOLE_FONT_INFOEX {
+        pub cbSize: u32,
+        pub nFont: i32,
+        pub dwFontSize: COORD,
+        pub FontFamily: u32,
+        pub FontWeight: u32,
+        pub FaceName: [u16; 32],
+    }
+
+    extern "system" {
+        pub fn GetStdHandle(nStdHandle: i32) -> isize;
+        pub fn GetConsoleScreenBufferInfo(
+            hConsoleOutput: isize,
+            lpConsoleScreenBufferInfo: *mut CONSOLE_SCREEN_BUFFER_INFO,
+        ) -> i32;
+        pub fn FillConsoleOutputCharacterA(
+            hConsoleOutput: isize,
+            cCharacter: u8,
+            nLength: i32,
+            dwWriteCoordinate: u32,
+            lpNumberOfCharsWritten: *mut i32,
+        ) -> i32;
+        pub fn FillConsoleOutputAttribute(
+            hConsoleOutput: isize,
+            wAttribute: u16,
+            nLength: i32,
+            dwWriteCoordinate: u32,
+            lpNumberOfCharsWritten: *mut i32,
+        ) -> i32;
+        pub fn SetConsoleCursorPosition(hConsoleOutput: isize, dwCursorPosition: u32) -> i32;
+        pub fn GetCurrentConsoleFontEx(
+            hConsole: isize,
+            bInherit: i32,
+            lpConsoleFontEx: *mut CONSOLE_FONT_INFOEX,
+        ) -> i32;
+        pub fn SetCurrentConsoleFontEx(
+            hConsole: isize,
+            bInherit: i32,
+            lpConsoleFont: *const CONSOLE_FONT_INFOEX,
+        ) -> i32;
+        pub fn SetConsoleWindowInfo(
+            hConsoleOutput: isize,
+            bAbsolute: i32,
+            lpConsoleWindow: *const SMALL_RECT,
+        ) -> i32;
+        pub fn SetConsoleScreenBufferSize(hConsoleOutput: isize, dwSize: COORD) -> i32;
+    }
+}
+
 /// Bersihkan layar console (WinAPI langsung, tanpa dependency / tanpa proses `cls`).
 /// Dipakai menu untuk tidak menumpuk output antar iterasi.
 /// Saat stdout bukan console (dipipe / daemon), ini no-op yang aman.
 pub fn clear_console() {
     #[cfg(windows)]
     {
-        extern "system" {
-            fn GetStdHandle(nStdHandle: i32) -> isize;
-            fn GetConsoleScreenBufferInfo(
-                hConsoleOutput: isize,
-                lpConsoleScreenBufferInfo: *mut CONSOLE_SCREEN_BUFFER_INFO,
-            ) -> i32;
-            fn FillConsoleOutputCharacterA(
-                hConsoleOutput: isize,
-                cCharacter: u8,
-                nLength: i32,
-                dwWriteCoordinate: u32,
-                lpNumberOfCharsWritten: *mut i32,
-            ) -> i32;
-            fn FillConsoleOutputAttribute(
-                hConsoleOutput: isize,
-                wAttribute: u16,
-                nLength: i32,
-                dwWriteCoordinate: u32,
-                lpNumberOfCharsWritten: *mut i32,
-            ) -> i32;
-            fn SetConsoleCursorPosition(hConsoleOutput: isize, dwCursorPosition: u32) -> i32;
-        }
-
-        #[repr(C)]
-        struct COORD {
-            x: i16,
-            y: i16,
-        }
-
-        #[repr(C)]
-        #[allow(non_snake_case)]
-        struct SMALL_RECT {
-            Left: i16,
-            Top: i16,
-            Right: i16,
-            Bottom: i16,
-        }
-
-        // Struktur sesuai SDK terkini (Windows 11 menambah member ke-6).
-        // Dideklarasikan penuh agar buffer lokal cukup besar dan tidak overflow
-        // saat OS menulis struktur ke handle; member tak terpakai tak pernah dibaca.
-        #[repr(C)]
-        #[allow(non_snake_case)]
-        struct CONSOLE_SCREEN_BUFFER_INFO {
-            dwSize: COORD,
-            dwCursorPosition: COORD,
-            wAttributes: u16,
-            srWindow: SMALL_RECT,
-            dwMaximumWindowSize: COORD,
-            dwMaximumCursorSize: COORD,
-        }
-
+        use self::console_ffi::*;
         const STD_OUTPUT_HANDLE: i32 = -11;
 
         unsafe {
@@ -182,6 +211,71 @@ pub fn clear_console() {
         use std::io::Write;
         let _ = write!(std::io::stderr(), "\x1b[2J\x1b[H");
         let _ = std::io::stderr().flush();
+    }
+}
+
+/// Set judul jendela console (best-effort; no-op bila stdout bukan console).
+pub fn set_console_title(title: &str) {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn SetConsoleTitleW(lpConsoleTitle: *const u16) -> i32;
+        }
+        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let _ = SetConsoleTitleW(wide.as_ptr());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+    }
+}
+
+/// Paksa font console ke Consolas (TrueType) agar simbol box-drawing
+/// (`╭ │ ─ ● ○`) ter-render benar (bukan jadi kotak/`?`) pada conhost klasik,
+/// lalu set buffer-size = window-size agar scrollbar tidak muncul (seperti gaya
+/// CLI referensi). Best-effort: bila stdout bukan console, aman no-op.
+pub fn force_consolas_font() {
+    #[cfg(windows)]
+    {
+        use self::console_ffi::*;
+        const STD_OUTPUT_HANDLE: i32 = -11;
+        const FF_MODERN: u32 = 0x4;
+        const TMPF_TRUETYPE: u32 = 0x20;
+        unsafe {
+            let h = GetStdHandle(STD_OUTPUT_HANDLE);
+            if h == 0 {
+                return;
+            }
+            let mut info: CONSOLE_FONT_INFOEX = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<CONSOLE_FONT_INFOEX>() as u32;
+            if GetCurrentConsoleFontEx(h, 0, &mut info) == 0 {
+                return; // stdout bukan console -> no-op aman
+            }
+            info.FaceName = [0u16; 32];
+            for (i, ch) in "Consolas".encode_utf16().enumerate() {
+                info.FaceName[i] = ch;
+            }
+            info.FontFamily = FF_MODERN | TMPF_TRUETYPE;
+            info.FontWeight = 400;
+            let _ = SetCurrentConsoleFontEx(h, 0, &info);
+            // Buffer = window -> disable scrollbar (output tak bisa di-scroll).
+            let mut csbi: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+            if GetConsoleScreenBufferInfo(h, &mut csbi) != 0 {
+                let win = csbi.srWindow;
+                let _ = SetConsoleWindowInfo(h, 0, &win);
+                let size = COORD {
+                    x: win.Right - win.Left + 1,
+                    y: win.Bottom - win.Top + 1,
+                };
+                let _ = SetConsoleScreenBufferSize(h, size);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        // Tidak ada console Windows untuk di-set.
     }
 }
 

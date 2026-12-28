@@ -76,8 +76,8 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
 
 /// Dimensi box: `BOX_INNER` = jumlah char antar dua `│` (sama dengan jumlah `─`
 /// di border atas/bawah); `BOX_CONTENT` = area konten = `BOX_INNER - 2`.
-const BOX_INNER: usize = 48;
-const BOX_CONTENT: usize = 46; // = BOX_INNER - 2
+const BOX_INNER: usize = 36;
+const BOX_CONTENT: usize = 34; // = BOX_INNER - 2
 
 /// Border atas box: `╭─ <TITLE> ────╮` (cyan).
 fn box_top(title: &str) -> String {
@@ -121,13 +121,13 @@ fn kv_row(key: &str, plain_val: &str, colored_val: &str) -> String {
 /// Baris item menu: `│  [1]  Label   deskripsi │`. `[n]` berwarna, label putih,
 /// deskripsi abu-abu.
 fn menu_row(num: &str, num_code: &str, label: &str, desc: &str) -> String {
-    let lp = format!("{label:<8}");
-    let plain = format!("  {num}  {lp} {desc}");
+    let lp = format!("{label:<6}");
+    let plain = format!("  {num}  {lp} - {desc}");
     let colored = format!(
         "  {}  {} {}",
         winmod::c(num_code, num),
         winmod::c("1;97", &lp),
-        winmod::c("90", desc)
+        winmod::c("90", &format!("- {desc}"))
     );
     box_row(&plain, &colored)
 }
@@ -145,10 +145,9 @@ fn trunc(s: &str, max: usize) -> String {
 /// setelah `clear_console()`. Warna dipakai hanya bila console mendukung (lihat
 /// `winmod::c`); saat di-pipe border tetap tercetak tapi tanpa kode warna.
 fn print_screen(cfg: &Arc<Mutex<Config>>) {
-    let (client_id, worker_url, status_plain, status_colored, dap_plain, dap_colored) = {
+    let (client_id, status_plain, status_colored, dap_plain, dap_colored) = {
         let c = cfg.lock().unwrap();
         let client_id = trunc(&c.client_id, 30);
-        let worker_url = trunc(&c.worker_url, 34);
         let has_dap = !c.dapodik_token.trim().is_empty();
         let (dap_plain, dap_colored) = if has_dap {
             ("diset", winmod::c("1;97", "diset"))
@@ -165,7 +164,7 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
                 (t.clone(), winmod::c("90", &t))
             }
         };
-        (client_id, worker_url, status_plain, status_colored, dap_plain, dap_colored)
+        (client_id, status_plain, status_colored, dap_plain, dap_colored)
     };
 
     eprintln!();
@@ -175,10 +174,6 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
         "{}",
         kv_row("Klien", &client_id, &winmod::c("1;97", &client_id))
     );
-    eprintln!(
-        "{}",
-        kv_row("Worker", &worker_url, &winmod::c("96", &worker_url))
-    );
     eprintln!("{}", box_divider());
     eprintln!("{}", kv_row("Status", &status_plain, &status_colored));
     eprintln!("{}", kv_row("Dapodik", dap_plain, &dap_colored));
@@ -186,10 +181,10 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
     eprintln!();
     // Box 2: MENU
     eprintln!("{}", box_top("MENU"));
-    eprintln!("{}", menu_row("[1]", "1;92", "Start", "nyalakan bg + autostart"));
-    eprintln!("{}", menu_row("[2]", "1;91", "Stop", "hentikan + hapus autostart"));
-    eprintln!("{}", menu_row("[3]", "1;96", "Dapodik", "set token (persist)"));
-    eprintln!("{}", menu_row("[4]", "1;93", "Exit", "tutup menu"));
+    eprintln!("{}", menu_row("[1]", "1;92", "Start", "memulai layanan"));
+    eprintln!("{}", menu_row("[2]", "1;91", "Stop", "hentikan layanan"));
+    eprintln!("{}", menu_row("[3]", "1;96", "Dapodik", "atur token"));
+    eprintln!("{}", menu_row("[4]", "1;93", "Exit", "keluar"));
     eprintln!("{}", box_bottom());
 }
 

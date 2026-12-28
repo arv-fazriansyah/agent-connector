@@ -123,17 +123,23 @@ Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL
 ```
 
 ### Menu interaktif (tanpa `--daemon`)
-Saat dijalankan tanpa `--daemon`, agent menampilkan menu di terminal (WebSocket langsung menyala):
+Menu berperan sebagai **pengendali worker background**: ia tidak menjalankan WebSocket
+sendiri. `[1]` mem-`spawn` worker `--daemon` terpisah (proses **detached**, tanpa window)
+sehingga **menutup jendela menu tidak menghentikan agent**; `[2]` menghentikannya.
+PID worker disimpan di `%TEMP%\notif-do\agent.pid`.
 ```
 === Notif Agent ===
-Status   : connected | Dapodik token: diset
- [1] Start   – sambung/resume WebSocket
- [2] Stop    – putuskan WebSocket (process tetap hidup, tinggal di menu)
- [3] Status  – detail koneksi & pesan terakhir
- [4] Dapodik – set token Dapodik (persist, aktif saat sambungan berikutnya)
- [5] Exit    – tutup agent
+Status   : aktif (PID 1234) | Dapodik token: diset
+ [1] Start   – nyalakan background + daftarkan autostart
+ [2] Stop    – hentikan background + hapus autostart
+ [3] Dapodik – set token Dapodik (persist, aktif saat sambungan berikutnya)
+ [4] Exit    – tutup menu (background tetap jalan bila [1] sudah ditekan)
 ```
-`Stop` memutus koneksi tapi process tetap di menu; `Start` menyambung ulang. Auto-reconnect tetap aktif selama status = connected.
+`[1]` start worker sekaligus daftarkan autostart (persist tiap login). `[2]` stop worker
+sekaligus hapus autostart (simetris: off = benar-benar tak auto-run lagi). Karena worker
+jalan sebagai proses `DETACHED` terpisah, menutup/keluar dari menu tidak mematikannya;
+hentikan lewat `[2]` atau `--remove-autostart` + matikan prosesnya. Auto-reconnect tetap
+aktif sepanjang worker hidup.
 
 Perilaku aktivasi:
 - Jika config sudah ada: argumen `--license/--enroll` tidak menimpa; agent langsung jalan.
@@ -152,6 +158,10 @@ Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, 
 - `--daemon`: agent jalan headless (tanpa menu, auto-connect, window tersembunyi via WinAPI). Cocok untuk dijalankan di background.
 - `--autostart`: mendaftarkan `"<path-exe>" --daemon` ke registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sehingga agent **otomatis** berjalan (headless) setiap user login. Tidak membuat file script/shortcut.
 - `--remove-autostart`: hapus entri autostart tersebut.
+- Menu `[1]`/`[2]` juga mengelola worker background: `[1]` menjalankan `"<path-exe>" --daemon`
+  sebagai proses **detached** (PID di `%TEMP%\notif-do\agent.pid`) sekaligus mendaftarkan
+  autostart; `[2]` menghentikan worker tersebut (kill via PID) dan menghapus autostart.
+  Dengan ini agent tetap jalan walau jendela menu ditutup.
 
 Mengapa bukan service Windows: service jalan di Session 0 (terisolasi dari desktop) sehingga tidak bisa menampilkan toast di desktop user. Autostart per-user (registry `Run`) justru cara yang benar untuk agent notifikasi desktop — ia jalan di session user saat login.
 

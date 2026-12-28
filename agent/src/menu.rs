@@ -6,18 +6,18 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::{save_config, Config};
 use crate::winmod;
-use crate::ws::WsControl;
 
-/// Jalankan loop menu. `cfg` adalah config bersama (dibaca/ditulis supervisor & menu),
-/// `ctl` untuk mengontrol loop WS. Berganti (return) saat user memilih Exit.
-/// Tidak auto-start: WS tetap `stopped` saat menu dibuka; sambung hanya saat
-/// user memilih [1] Start (perilaku yang diinginkan untuk double-click).
-pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
+/// Jalankan loop menu sebagai pengendali worker background. `cfg` adalah config
+/// bersama. Menu TIDAK menjalankan WS sendiri: [1] Start spawn worker `--daemon`
+/// terpisah (detached) + daftarkan autostart; [2] Stop hentikan worker + hapus
+/// autostart. Karena worker adalah proses terpisah (PID sendiri), menutup menu
+/// tidak mematikan agent. Berganti (return) saat user memilih Exit.
+pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
     loop {
         // Bersihkan layar lalu cetak ulang layar penuh (header + menu),
         // agar output tidak menumpuk antar iterasi.
         winmod::clear_console();
-        print_screen(ctl, cfg);
+        print_screen(cfg);
         eprint!("> ");
         io::stderr().flush().ok();
         let line = match read_line() {
@@ -27,29 +27,41 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
         let choice = line.trim();
         match choice {
             "1" => {
-                ctl.start();
-                // Sekalian daftarkan autostart (idempotent): agent jadi persisten
-                // (hidden + auto-connect) tiap login. Client tak perlu langkah lain.
+                // Spawn worker background terpisah (detached, tanpa window): tutup
+                // menu tak mematikan agent. Guard: jangan spawn dobel bila sudah aktif.
+                match winmod::read_background_pid().filter(|p| winmod::is_process_alive(*p)) {
+                    Some(pid) => eprintln!("[menu] background sudah aktif (PID {pid})"),
+                    None => {
+                        winmod::remove_background_pid(); // bersihkan PID basi
+                        match winmod::spawn_background() {
+                            Ok(pid) => eprintln!("[menu] background aktif (PID {pid}) -> tetap jalan walau menu ditutup"),
+                            Err(e) => eprintln!("[menu] gagal spawn background: {e}"),
+                        }
+                    }
+                }
+                // Sekalian daftarkan autostart (persist: auto-hidden tiap login).
                 match winmod::autostart_cmdline().and_then(|c| winmod::set_autostart(&c)) {
-                    Ok(()) => eprintln!("[menu] autostart terdaftar -> agent auto-hidden tiap login"),
-                    Err(e) => eprintln!("[menu] WS jalan, tapi gagal daftar autostart: {e}"),
+                    Ok(()) => eprintln!("[menu] autostart terdaftar -> auto-hidden tiap login"),
+                    Err(e) => eprintln!("[menu] background jalan, tapi gagal daftar autostart: {e}"),
                 }
             }
             "2" => {
-                ctl.stop();
-                // Simetris dgn [1]: stop session sekaligus hapus autostart,
-                // supaya off = benar-benar tak auto-run lagi saat login.
+                // Hentikan worker background (kill via PID) + hapus autostart
+                // (simetris dgn [1]: off = benar-benar tak auto-run lagi saat login).
+                match winmod::stop_background() {
+                    Ok(msg) => eprintln!("[menu] {msg}"),
+                    Err(e) => eprintln!("[menu] {e}"),
+                }
                 match winmod::remove_autostart() {
                     Ok(()) => eprintln!("[menu] autostart dihapus -> tak auto-run lagi"),
-                    Err(e) => eprintln!("[menu] WS stop, tapi gagal hapus autostart: {e}"),
+                    Err(e) => eprintln!("[menu] gagal hapus autostart: {e}"),
                 }
             }
             "3" => {
                 set_dapodik(cfg);
             }
             "4" => {
-                eprintln!("[agent] keluar");
-                ctl.stop();
+                eprintln!("[agent] keluar (background tetap jalan bila sudah [1])");
                 break;
             }
             "" => {} // Enter kosong: tahan layar, ulang prompt
@@ -59,7 +71,8 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
 }
 
 /// Cetak satu layar penuh: header + menu. Dipanggil setelah `clear_console()`.
-fn print_screen(ctl: &WsControl, cfg: &Arc<Mutex<Config>>) {
+fn print_screen(cfg: &Arc<Mutex<Config>>) {
+    let bg = winmod::background_status();
     let c = cfg.lock().unwrap();
     let dapodik = if c.dapodik_token.trim().is_empty() {
         "tidak diset"
@@ -70,12 +83,12 @@ fn print_screen(ctl: &WsControl, cfg: &Arc<Mutex<Config>>) {
     eprintln!("client_id : {}", c.client_id);
     eprintln!("worker    : {}", c.worker_url);
     eprintln!();
-    eprintln!("Status   : {} | Dapodik token: {dapodik}", ctl.status_line());
+    eprintln!("Status   : {bg} | Dapodik token: {dapodik}");
     eprintln!(
-        " [1] Start   – sambung/resume WebSocket\n \
-         [2] Stop    – putuskan WebSocket\n \
+        " [1] Start   – nyalakan background + daftarkan autostart\n \
+         [2] Stop    – hentikan background + hapus autostart\n \
          [3] Dapodik – set token Dapodik (persist)\n \
-         [4] Exit    – tutup agent"
+         [4] Exit    – tutup menu (background tetap jalan bila sudah [1])"
     );
 }
 

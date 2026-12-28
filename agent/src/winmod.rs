@@ -182,3 +182,141 @@ pub fn clear_console() {
         let _ = std::io::stderr().flush();
     }
 }
+
+// --- Worker background (proses terpisah) ----------------------------------
+// Menu berperan sebagai pengendali: [1] spawn worker `--daemon` yang detached
+// (tanpa window) sehingga menutup jendela menu tidak mematikan agent, [2]
+// menghentikannya. PID disimpan ke file di samping client.json.
+
+/// Lokasi file PID worker background: `%TEMP%\notif-do\agent.pid`.
+fn pid_file() -> Option<std::path::PathBuf> {
+    crate::config::temp_config_dir().map(|d| d.join("agent.pid"))
+}
+
+/// Baca PID worker background dari file; `None` bila belum ada / tidak valid.
+pub fn read_background_pid() -> Option<u32> {
+    let p = pid_file()?;
+    let s = std::fs::read_to_string(&p).ok()?;
+    s.trim().parse().ok()
+}
+
+/// Hapus file PID (idempotent; aman bila tak ada).
+pub fn remove_background_pid() {
+    if let Some(p) = pid_file() {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Spawn agent sebagai proses background terpisah (detached, tanpa window):
+/// `"<exe>" --daemon`. Karena detached & breakaway dari console, proses ini
+/// tetap hidup walau proses pemanggil (menu) ditutup. PID disimpan ke file.
+pub fn spawn_background() -> Result<u32, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("gagal ambil path exe: {e}"))?;
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.arg("--daemon")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // DETACHED_PROCESS: proses anak TIDAK berkonsolasi dengan console pemanggil,
+        // jadi menutup jendela menu (CTRL_CLOSE_EVENT) tidak mematikan daemon ->
+        // agent tetap jalan. stdio di-set NUL (STARTF_USESTDHANDLES, tanpa perlu
+        // EXTENDED_STARTUPINFO_PRESENT) sehingga anak tak mewarisi handle pipe.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        cmd.creation_flags(DETACHED_PROCESS);
+    }
+    let child = cmd.spawn().map_err(|e| format!("gagal spawn proses background: {e}"))?;
+    let pid = child.id();
+    if let Some(p) = pid_file() {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        std::fs::write(&p, pid.to_string()).map_err(|e| format!("gagal simpan PID: {e}"))?;
+    }
+    Ok(pid)
+}
+
+/// Apakah proses dengan PID tertentu masih hidup? (WinAPI: OpenProcess + GetExitCode).
+pub fn is_process_alive(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> *mut u8;
+            fn CloseHandle(hObject: *mut u8) -> i32;
+            fn GetExitCodeProcess(hProcess: *mut u8, lpExitCode: *mut u32) -> i32;
+        }
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const STILL_RUNNING: u32 = 255;
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return false; // tak bisa buka -> tidak hidup
+        }
+        let mut code: u32 = 0;
+        let ok = unsafe { GetExitCodeProcess(handle, &mut code) } == 1;
+        unsafe {
+            CloseHandle(handle);
+        }
+        ok && code == STILL_RUNNING
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+/// Hentikan proses via WinAPI TerminateProcess; `true` bila berhasil.
+fn terminate_process(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> *mut u8;
+            fn CloseHandle(hObject: *mut u8) -> i32;
+            fn TerminateProcess(hProcess: *mut u8, uExitCode: u32) -> i32;
+        }
+        const PROCESS_TERMINATE: u32 = 0x0001;
+        let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+        if handle.is_null() {
+            return false;
+        }
+        let ok = unsafe { TerminateProcess(handle, 1) } == 1;
+        unsafe {
+            CloseHandle(handle);
+        }
+        ok
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+/// Hentikan worker background: kill via PID lalu hapus file PID.
+pub fn stop_background() -> Result<String, String> {
+    let pid = match read_background_pid() {
+        Some(p) => p,
+        None => {
+            remove_background_pid();
+            return Err("tidak ada worker background untuk dihentikan (PID tak ditemukan)".to_string());
+        }
+    };
+    let ok = terminate_process(pid);
+    remove_background_pid();
+    if ok {
+        Ok(format!("worker background (PID {pid}) dihentikan"))
+    } else {
+        Err(format!("gagal stop PID {pid} (mungkin sudah mati / tak ada akses)"))
+    }
+}
+
+/// Status singkat worker background untuk menu: `aktif (PID n)` / `mati`.
+pub fn background_status() -> String {
+    match read_background_pid() {
+        Some(pid) if is_process_alive(pid) => format!("aktif (PID {pid})"),
+        Some(pid) => format!("mati (PID {pid} basi)"),
+        None => "mati".to_string(),
+    }
+}

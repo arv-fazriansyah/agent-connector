@@ -241,12 +241,11 @@ async fn main() {
         ctl.stop();
         sup.abort();
     } else {
-        // Interaktif: bisukan log background [ws]/[dapodik]/[toast] supaya
-        // tampilan menu tetap bersih; status koneksi dibaca lewat menu (opsi 3).
+        // Interaktif: menu berperan sebagai pengendali worker background (bukan
+        // menjalankan WS sendiri). Bisukan log background agar tampilan bersih.
         ws::set_quiet(true);
         let shared2 = shared.clone();
-        let ctl2 = ctl.clone();
-        tokio::task::spawn_blocking(move || menu::run_menu(&shared2, &ctl2)).await.ok();
+        tokio::task::spawn_blocking(move || menu::run_menu(&shared2)).await.ok();
         ctl.stop();
         sup.abort();
     }

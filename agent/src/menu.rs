@@ -33,20 +33,15 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) {
                 ctl.stop();
             }
             "3" => {
-                // Blok status tampil di bawah menu; dihapus otomatis saat
-                // input berikutnya (clear di awal iterasi).
-                print_status(ctl, cfg);
-            }
-            "4" => {
                 set_dapodik(cfg);
             }
-            "5" => {
+            "4" => {
                 eprintln!("[agent] keluar");
                 ctl.stop();
                 break;
             }
             "" => {} // Enter kosong: tahan layar, ulang prompt
-            _ => eprintln!("[menu] pilihan tidak dikenal, coba 1-5"),
+            _ => eprintln!("[menu] pilihan tidak dikenal, coba 1-4"),
         }
     }
 }
@@ -67,36 +62,9 @@ fn print_screen(ctl: &WsControl, cfg: &Arc<Mutex<Config>>) {
     eprintln!(
         " [1] Start   – sambung/resume WebSocket\n \
          [2] Stop    – putuskan WebSocket\n \
-         [3] Status  – detail koneksi & pesan terakhir\n \
-         [4] Dapodik – set token Dapodik (persist)\n \
-         [5] Exit    – tutup agent"
+         [3] Dapodik – set token Dapodik (persist)\n \
+         [4] Exit    – tutup agent"
     );
-}
-
-fn print_status(ctl: &WsControl, cfg: &Arc<Mutex<Config>>) {
-    let c = cfg.lock().unwrap();
-    eprintln!("--- Status ---");
-    eprintln!("WS state      : {}", ctl.status_line());
-    if let Ok(msg) = ctl.last_message.lock() {
-        if !msg.is_empty() {
-            eprintln!("Pesan terakhir: {msg}");
-        }
-    }
-    if let Ok(err) = ctl.last_error.lock() {
-        if !err.is_empty() {
-            eprintln!("Error terakhir: {err}");
-        }
-    }
-    eprintln!("Dapodik base  : {}", c.dapodik_base_url);
-    eprintln!(
-        "Dapodik token : {}",
-        if c.dapodik_token.trim().is_empty() {
-            "(kosong)"
-        } else {
-            "(diset)"
-        }
-    );
-    eprintln!("----------------");
 }
 
 /// Tanya token Dapodik baru, perbarui config bersama + persist ke file.

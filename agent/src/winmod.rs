@@ -308,60 +308,6 @@ pub fn relaunch_in_conhost_if_wt() -> bool {
     }
 }
 
-/// Geser window console ke puncak buffer (posisi 0,0), ukuran dipertahankan.
-/// Dipakai menu untuk memulihkan tampilan setelah baris input menggeser tampilan.
-/// Best-effort: no-op bila stdout bukan console.
-pub fn scroll_console_to_top() {
-    #[cfg(windows)]
-    {
-        use self::console_ffi::*;
-        const STD_OUTPUT_HANDLE: i32 = -11;
-        unsafe {
-            let h = GetStdHandle(STD_OUTPUT_HANDLE);
-            if h == 0 {
-                return;
-            }
-            let mut csbi: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
-            if GetConsoleScreenBufferInfo(h, &mut csbi) == 0 {
-                return;
-            }
-            let w = csbi.srWindow;
-            let r = SMALL_RECT {
-                Left: 0,
-                Top: 0,
-                Right: w.Right - w.Left,
-                Bottom: w.Bottom - w.Top,
-            };
-            let _ = SetConsoleWindowInfo(h, 1, &r); // bAbsolute = 1, pos (0,0)
-        }
-    }
-    #[cfg(not(windows))]
-    {}
-}
-
-/// Besarkan screen buffer (window tidak diubah) sebagai "slack" agar input
-/// (Enter di baris prompt) tidak memicu scroll seluruh window. Bila hasil
-/// set lebih kecil dari window, API gagal dan ukuran lama tetap dipakai.
-/// Best-effort: no-op bila stdout bukan console.
-pub fn grow_buffer(cols: i16, rows: i16) {
-    #[cfg(windows)]
-    {
-        use self::console_ffi::*;
-        const STD_OUTPUT_HANDLE: i32 = -11;
-        unsafe {
-            let h = GetStdHandle(STD_OUTPUT_HANDLE);
-            if h == 0 {
-                return;
-            }
-            let _ = SetConsoleScreenBufferSize(h, COORD { x: cols, y: rows });
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (cols, rows);
-    }
-}
-
 /// Atur lebar & tinggi window console agar pas dengan konten, lalu set
 /// buffer-size = window-size (tanpa scrollbar). Dipakai menu untuk "auto-fit".
 /// Best-effort: no-op bila stdout bukan console (dipipe / daemon).

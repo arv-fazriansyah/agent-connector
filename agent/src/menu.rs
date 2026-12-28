@@ -18,10 +18,11 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
     winmod::resize_console(WINDOW_COLS, WINDOW_ROWS); // auto-fit window ke konten
     winmod::enable_ansi(); // best-effort; aktifkan warna bila memang console
     loop {
-        // Buang PID basi agar status bersih, lalu bersihkan layar dan cetak
-        // ulang layar penuh (header + menu) agar output tidak menumpuk.
+        // Buang PID basi agar status bersih, scroll ke atas, lalu bersihkan layar
+        // dan cetak ulang layar penuh (header + menu).
         winmod::prune_stale_pid();
-        winmod::resize_console(WINDOW_COLS, WINDOW_ROWS); // jaga ukuran pas konten
+        winmod::scroll_console_to_top();
+        winmod::resize_console(WINDOW_COLS, WINDOW_ROWS);
         winmod::clear_console();
         print_screen(cfg);
         eprint!("  {} {} ", winmod::c("1;96", ">"), winmod::c("1", "Pilih menu [1-4]:"));
@@ -185,8 +186,15 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
 /// Tanya token Dapodik baru, perbarui config bersama + persist ke file.
 /// Efeknya dipakai pada sambungan berikutnya (Stop lalu Start, atau reconnect).
 fn set_dapodik(cfg: &Arc<Mutex<Config>>) {
+    winmod::grow_buffer(WINDOW_COLS, WINDOW_ROWS + 10);
+    winmod::clear_console();
+    eprintln!();
+    eprintln!("  {}", winmod::c("1;96", "─ SET DAPODIK ───────────────────"));
     let current = cfg.lock().unwrap().dapodik_token.clone();
-    eprintln!("Token Dapodik saat ini: {}", if current.trim().is_empty() { "(belum diset)" } else { "(sudah diset)" });
+    eprintln!("    Status : {}", if current.trim().is_empty() { winmod::c("90", "belum diset") } else { winmod::c("1;97", "sudah diset") });
+    eprintln!("  {}", winmod::c("96", "─────────────────────────────────"));
+    eprintln!();
+    eprint!("    {} ", winmod::c("1;96", ">"));
     eprint!("Token baru (Enter lewati, 'hapus' kosongkan): ");
     io::stderr().flush().ok();
     let input = match read_line() {
@@ -194,15 +202,14 @@ fn set_dapodik(cfg: &Arc<Mutex<Config>>) {
         None => return,
     };
     let v = input.trim();
-    if v.is_empty() {
-        return; // Enter polos -> batal/lewati, langsung kembali ke menu
+    if !v.is_empty() {
+        let new_val = if v.eq_ignore_ascii_case("hapus") { String::new() } else { v.to_string() };
+        let mut c = cfg.lock().unwrap();
+        c.dapodik_token = new_val.clone();
+        let save_target = c.clone();
+        drop(c);
+        let _ = save_config(&save_target);
     }
-    let new_val = if v.eq_ignore_ascii_case("hapus") { String::new() } else { v.to_string() };
-    let mut c = cfg.lock().unwrap();
-    c.dapodik_token = new_val.clone();
-    let save_target = c.clone();
-    drop(c);
-    let _ = save_config(&save_target);
 }
 
 /// Membaca satu baris dari stdin; `None` bila EOF (0 byte) / gagal / console ditutup.

@@ -195,7 +195,7 @@ fn set_dapodik(cfg: &Arc<Mutex<Config>>) {
     };
     let v = input.trim();
     if v.is_empty() {
-        return;
+        return; // Enter polos -> batal/lewati, langsung kembali ke menu
     }
     let new_val = if v.eq_ignore_ascii_case("hapus") { String::new() } else { v.to_string() };
     let mut c = cfg.lock().unwrap();

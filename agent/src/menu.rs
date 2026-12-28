@@ -186,8 +186,8 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
 /// Efeknya dipakai pada sambungan berikutnya (Stop lalu Start, atau reconnect).
 fn set_dapodik(cfg: &Arc<Mutex<Config>>) {
     let current = cfg.lock().unwrap().dapodik_token.clone();
-    eprintln!("Token Dapodik saat ini: {}", if current.trim().is_empty() { "(kosong)" } else { "(diset)" });
-    eprint!("Token baru (Enter untuk lewati, 'hapus' untuk kosongkan): ");
+    eprintln!("Token Dapodik saat ini: {}", if current.trim().is_empty() { "(belum diset)" } else { "(sudah diset)" });
+    eprint!("Token baru (Enter lewati, 'hapus' kosongkan): ");
     io::stderr().flush().ok();
     let input = match read_line() {
         Some(l) => l,
@@ -195,7 +195,6 @@ fn set_dapodik(cfg: &Arc<Mutex<Config>>) {
     };
     let v = input.trim();
     if v.is_empty() {
-        eprintln!("[menu] dilewati, token tidak diubah");
         return;
     }
     let new_val = if v.eq_ignore_ascii_case("hapus") { String::new() } else { v.to_string() };
@@ -203,15 +202,7 @@ fn set_dapodik(cfg: &Arc<Mutex<Config>>) {
     c.dapodik_token = new_val.clone();
     let save_target = c.clone();
     drop(c);
-    match save_config(&save_target) {
-        Ok(path) => eprintln!(
-            "[menu] token Dapodik {} – disimpan ke {}",
-            if new_val.is_empty() { "dikosongkan" } else { "diperbarui" },
-            path.display()
-        ),
-        Err(e) => eprintln!("[menu] gagal simpan: {e}"),
-    }
-    eprintln!("[menu] aktif pada sambungan berikutnya (Stop lalu Start, atau tunggu reconnect)");
+    let _ = save_config(&save_target);
 }
 
 /// Membaca satu baris dari stdin; `None` bila EOF (0 byte) / gagal / console ditutup.

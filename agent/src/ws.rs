@@ -69,17 +69,14 @@ impl WsControl {
         self.running.load(Ordering::Relaxed)
     }
 
-    /// Baris status pendek untuk menu/terminal.
-    /// Pakai `running` sebagai sumber kebenaran: setelah start(), status langsung
-    /// "connecting..." walau `state` async masih mengejar (delay idle supervisor),
-    /// sehingga tidak lagi menampilkan "stopped" basi.
+    /// Baris status 2-state untuk menu/terminal, berbasis `running` (on/off):
+    /// `connected` = WS aktif (sudah [1] Start), `stopped` = mati (default / [2]).
+    /// Tidak memakai state "connecting..." agar tampilan sesederhana on/off.
     pub fn status_line(&self) -> String {
-        if !self.is_running() {
-            return "stopped".to_string();
-        }
-        match self.state.load(Ordering::Relaxed) {
-            STATE_CONNECTED => "connected".to_string(),
-            _ => "connecting...".to_string(),
+        if self.is_running() {
+            "connected".to_string()
+        } else {
+            "stopped".to_string()
         }
     }
 }
@@ -277,13 +274,9 @@ mod tests {
         assert!(!ctl.is_running());
         assert_eq!(ctl.status_line(), "stopped");
 
-        // start(): WS berjalan -> status langsung "connecting..." (bukan "stopped").
+        // start(): WS on -> status "connected" (2-state, berbasis running).
         ctl.start();
         assert!(ctl.is_running());
-        assert_eq!(ctl.status_line(), "connecting...");
-
-        // state CONNECTED -> "connected".
-        ctl.state.store(STATE_CONNECTED, Ordering::Relaxed);
         assert_eq!(ctl.status_line(), "connected");
 
         // stop(): kembali "stopped".

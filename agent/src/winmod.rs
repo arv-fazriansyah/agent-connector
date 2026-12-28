@@ -261,7 +261,7 @@ pub fn is_process_alive(pid: u32) -> bool {
             fn GetExitCodeProcess(hProcess: *mut u8, lpExitCode: *mut u32) -> i32;
         }
         const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-        const STILL_RUNNING: u32 = 255;
+        const STILL_ACTIVE: u32 = 259; // GetExitCodeProcess: 259 = masih jalan
         let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if handle.is_null() {
             return false; // tak bisa buka -> tidak hidup
@@ -271,7 +271,7 @@ pub fn is_process_alive(pid: u32) -> bool {
         unsafe {
             CloseHandle(handle);
         }
-        ok && code == STILL_RUNNING
+        ok && code == STILL_ACTIVE
     }
     #[cfg(not(windows))]
     {
@@ -376,5 +376,32 @@ pub fn c(code: &str, text: &str) -> String {
         format!("\x1b[{code}m{text}\x1b[0m")
     } else {
         text.to_string()
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// FFI `OpenProcess`+`GetExitCodeProcess` harus melapor `true` untuk proses
+    /// yang memang hidup (proses test itu sendiri).
+    #[test]
+    fn is_process_alive_reports_self() {
+        let pid = std::process::id();
+        assert!(is_process_alive(pid), "proses test sendiri harus terdeteksi hidup");
+    }
+
+    /// Anak yang baru di-spawn terdeteksi hidup, lalu mati setelah menunggu.
+    #[test]
+    fn is_process_alive_tracks_a_spawned_child() {
+        let mut child = std::process::Command::new("cmd")
+            .args(["/C", "ping", "-n", "2", "127.0.0.1"])
+            .spawn()
+            .expect("spawn anak");
+        let pid = child.id();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(is_process_alive(pid), "anak yang hidup harus terdeteksi hidup");
+        child.wait().unwrap();
+        assert!(!is_process_alive(pid), "anak yang sudah keluar harus terdeteksi mati");
     }
 }

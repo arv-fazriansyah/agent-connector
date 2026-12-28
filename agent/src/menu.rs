@@ -13,12 +13,14 @@ use crate::winmod;
 /// autostart. Karena worker adalah proses terpisah (PID sendiri), menutup menu
 /// tidak mematikan agent. Berganti (return) saat user memilih Exit.
 pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
+    winmod::enable_ansi(); // best-effort; aktifkan warna bila memang console
     loop {
-        // Bersihkan layar lalu cetak ulang layar penuh (header + menu),
-        // agar output tidak menumpuk antar iterasi.
+        // Buang PID basi agar status bersih, lalu bersihkan layar dan cetak
+        // ulang layar penuh (header + menu) agar output tidak menumpuk.
+        winmod::prune_stale_pid();
         winmod::clear_console();
         print_screen(cfg);
-        eprint!("> ");
+        eprint!("  {}", winmod::c("36", "> "));
         io::stderr().flush().ok();
         let line = match read_line() {
             Some(l) => l,
@@ -70,26 +72,52 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
     }
 }
 
-/// Cetak satu layar penuh: header + menu. Dipanggil setelah `clear_console()`.
+/// Cetak satu layar penuh ber-seksi (header + info + menu). Dipanggil setelah
+/// `clear_console()`; memakai warna bila console mendukung (lihat winmod::c).
 fn print_screen(cfg: &Arc<Mutex<Config>>) {
-    let bg = winmod::background_status();
-    let c = cfg.lock().unwrap();
-    let dapodik = if c.dapodik_token.trim().is_empty() {
-        "tidak diset"
-    } else {
-        "diset"
+    use winmod as w;
+
+    let (client_id, worker_url, dapodik, status, active) = {
+        let c = cfg.lock().unwrap();
+        let dap = if c.dapodik_token.trim().is_empty() {
+            "tidak diset".to_string()
+        } else {
+            "diset".to_string()
+        };
+        let pid = w::background_pid();
+        let status = match pid {
+            Some(p) => w::c("32", &format!("Aktif (PID {p})")),
+            None => w::c("90", "Mati"),
+        };
+        (c.client_id.clone(), c.worker_url.clone(), dap, status, pid.is_some())
     };
-    eprintln!("=== Notif Agent ===");
-    eprintln!("client_id : {}", c.client_id);
-    eprintln!("worker    : {}", c.worker_url);
+
+    let dot = if active {
+        w::c("32", "●")
+    } else {
+        w::c("90", "○")
+    };
+    // Kolom label selebar 9; ukur dari teks polos agar padding benar meski label
+    // diberi warna (kode ANSI tak ikut dihitung).
+    let lbl = |s: &str| format!("{}{}", w::c("36", s), " ".repeat(9 - s.len()));
+
+    eprintln!("\n  {}", w::c("1", "NOTIF AGENT"));
+    eprintln!("  {}", w::c("90", "controller notifikasi desktop"));
     eprintln!();
-    eprintln!("Status   : {bg} | Dapodik token: {dapodik}");
-    eprintln!(
-        " [1] Start   – nyalakan background + daftarkan autostart\n \
-         [2] Stop    – hentikan background + hapus autostart\n \
-         [3] Dapodik – set token Dapodik (persist)\n \
-         [4] Exit    – tutup menu (background tetap jalan bila sudah [1])"
-    );
+    eprintln!("  {}: {}", lbl("Klien"), client_id);
+    eprintln!("  {}: {}", lbl("Worker"), worker_url);
+    eprintln!("  {}: {dot} {status}", lbl("Status"));
+    eprintln!("  {}: {}", lbl("Dapodik"), dapodik);
+    eprintln!();
+    eprintln!("  {}", w::c("36", "Menu"));
+    let m1 = format!("   {}  {:<8} {}", w::c("1", "[1]"), "Start", "nyalakan background + daftarkan autostart");
+    let m2 = format!("   {}  {:<8} {}", w::c("1", "[2]"), "Stop", "hentikan background + hapus autostart");
+    let m3 = format!("   {}  {:<8} {}", w::c("1", "[3]"), "Dapodik", "set token Dapodik (persist)");
+    let m4 = format!("   {}  {:<8} {}", w::c("1", "[4]"), "Exit", "tutup menu");
+    eprintln!("{m1}");
+    eprintln!("{m2}");
+    eprintln!("{m3}");
+    eprintln!("{m4}");
 }
 
 /// Tanya token Dapodik baru, perbarui config bersama + persist ke file.

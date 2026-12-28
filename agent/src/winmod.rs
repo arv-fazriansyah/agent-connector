@@ -1,6 +1,8 @@
 //! Fitur Windows-only: sembunyikan window console + daftarkan autostart ke
 //! registry `HKCU\...\Run`. Tanpa ini, keduanya jadi no-op di platform lain.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// Nama nilai registry untuk entri autostart.
 pub const AUTOSTART_VALUE: &str = "NotifDoAgent";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -207,6 +209,17 @@ pub fn remove_background_pid() {
     }
 }
 
+/// Buang file PID bila proses yang ia tunjuk sudah mati (state basi), agar
+/// tampilan status bersih (`mati`, bukan `mati (PID n basi)`). Dipanggil tiap
+/// render menu.
+pub fn prune_stale_pid() {
+    if let Some(pid) = read_background_pid() {
+        if !is_process_alive(pid) {
+            remove_background_pid();
+        }
+    }
+}
+
 /// Spawn agent sebagai proses background terpisah (detached, tanpa window):
 /// `"<exe>" --daemon`. Karena detached & breakaway dari console, proses ini
 /// tetap hidup walau proses pemanggil (menu) ditutup. PID disimpan ke file.
@@ -312,11 +325,56 @@ pub fn stop_background() -> Result<String, String> {
     }
 }
 
-/// Status singkat worker background untuk menu: `aktif (PID n)` / `mati`.
-pub fn background_status() -> String {
-    match read_background_pid() {
-        Some(pid) if is_process_alive(pid) => format!("aktif (PID {pid})"),
-        Some(pid) => format!("mati (PID {pid} basi)"),
-        None => "mati".to_string(),
+/// PID worker background yang masih hidup; `None` bila belum ada / sudah mati.
+pub fn background_pid() -> Option<u32> {
+    read_background_pid().filter(|pid| is_process_alive(*pid))
+}
+
+// --- Warna (ANSI, best-effort) --------------------------------------------
+/// Apakah kode warna ANSI diaktifkan. Di-set oleh `enable_ansi()`.
+static ANSI_OK: AtomicBool = AtomicBool::new(false);
+
+/// Aktifkan pemrosesan VT/ANSI pada handle stderr (console). Best-effort:
+/// bila stderr bukan console (mis. dipipe), gagal dan `ansi_ok()` tetap false,
+/// sehingga kode warna TIDAK pernah di-output (output ter-pipe tetap bersih).
+pub fn enable_ansi() {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetStdHandle(nStdHandle: i32) -> isize;
+            fn GetConsoleMode(hConsoleHandle: isize, lpMode: *mut u32) -> i32;
+            fn SetConsoleMode(hConsoleHandle: isize, uMode: u32) -> i32;
+        }
+        const STD_ERROR_HANDLE: i32 = -12;
+        const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+        let ok = unsafe {
+            let h = GetStdHandle(STD_ERROR_HANDLE);
+            let mut mode: u32 = 0;
+            if GetConsoleMode(h, &mut mode) == 0 {
+                false
+            } else {
+                mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+                SetConsoleMode(h, mode) == 1
+            }
+        };
+        ANSI_OK.store(ok, Ordering::Relaxed);
+    }
+    #[cfg(not(windows))]
+    {
+        ANSI_OK.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn ansi_ok() -> bool {
+    ANSI_OK.load(Ordering::Relaxed)
+}
+
+/// Bungkus `text` dengan kode warna ANSI `code` (mis. "1" bold, "32" hijau,
+/// "36" cyan, "90" abu-abu) bila ANSI aktif; selain itu kembalikan apa adanya.
+pub fn c(code: &str, text: &str) -> String {
+    if ansi_ok() {
+        format!("\x1b[{code}m{text}\x1b[0m")
+    } else {
+        text.to_string()
     }
 }

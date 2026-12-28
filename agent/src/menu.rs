@@ -21,6 +21,7 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
         // Buang PID basi agar status bersih, lalu bersihkan layar dan cetak
         // ulang layar penuh (header + menu) agar output tidak menumpuk.
         winmod::prune_stale_pid();
+        winmod::resize_console(WINDOW_COLS, WINDOW_ROWS); // jaga ukuran pas konten
         winmod::clear_console();
         print_screen(cfg);
         eprint!("  {} {} ", winmod::c("1;96", ">"), winmod::c("1", "Pilih menu [1-4]:"));
@@ -77,11 +78,11 @@ pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
 
 /// Dimensi box: `BOX_INNER` = jumlah char antar dua `│` (sama dengan jumlah `─`
 /// di border atas/bawah); `BOX_CONTENT` = area konten = `BOX_INNER - 2`.
-const BOX_INNER: usize = 36;
-const BOX_CONTENT: usize = 34; // = BOX_INNER - 2
+const BOX_INNER: usize = 34;
+const BOX_CONTENT: usize = 32; // = BOX_INNER - 2
 
 /// Lebar window = indent kiri (2) + border kiri/kanan (2) + BOX_INNER.
-const WINDOW_COLS: i16 = 2 + 2 + BOX_INNER as i16; // 40
+const WINDOW_COLS: i16 = 2 + 2 + BOX_INNER as i16; // 38
 /// Tinggi window = 1 baris kosong awal + box INFO(5) + 1 kosong + box MENU(7)
 /// + 1 baris prompt = 15 baris.
 const WINDOW_ROWS: i16 = 15;

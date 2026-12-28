@@ -287,12 +287,30 @@ pub fn resize_console(cols: i16, rows: i16) {
             }
             // Clamp ke ukuran maksimum window yang diizinkan layar/console.
             let max = csbi.dwMaximumWindowSize;
-            let cols = cols.max(1).min(if max.x > 0 { max.x } else { cols });
-            let rows = rows.max(1).min(if max.y > 0 { max.y } else { rows });
+            let cols = cols.max(20).min(if max.x > 0 { max.x } else { cols });
+            let rows = rows.max(5).min(if max.y > 0 { max.y } else { rows });
 
-            // Urutan aman grow/shrink:
-            // 1) bila perlu membesar, perbesar buffer dulu (window tak boleh > buffer).
             let cur = csbi.dwSize;
+            let target_win = SMALL_RECT {
+                Left: 0,
+                Top: 0,
+                Right: cols - 1,
+                Bottom: rows - 1,
+            };
+
+            // Shrink: kecilkan window dulu (window tak boleh > buffer), lalu buffer.
+            if cols < cur.x || rows < cur.y {
+                let shrink_win = SMALL_RECT {
+                    Left: 0,
+                    Top: 0,
+                    Right: cols.min(cur.x) - 1,
+                    Bottom: rows.min(cur.y) - 1,
+                };
+                let _ = SetConsoleWindowInfo(h, 1, &shrink_win);
+                let _ = SetConsoleScreenBufferSize(h, COORD { x: cols, y: rows });
+            }
+
+            // Grow: perbesar buffer dulu, lalu window.
             if cols > cur.x || rows > cur.y {
                 let grow = COORD {
                     x: cols.max(cur.x),
@@ -300,15 +318,9 @@ pub fn resize_console(cols: i16, rows: i16) {
                 };
                 let _ = SetConsoleScreenBufferSize(h, grow);
             }
-            // 2) kecilkan/atur window ke ukuran target (origin 0,0).
-            let win = SMALL_RECT {
-                Left: 0,
-                Top: 0,
-                Right: cols - 1,
-                Bottom: rows - 1,
-            };
-            let _ = SetConsoleWindowInfo(h, 1, &win); // bAbsolute = 1
-            // 3) kunci buffer = window persis -> tanpa scrollbar, ukuran pas konten.
+
+            // Final: paksa window + buffer = target persis.
+            let _ = SetConsoleWindowInfo(h, 1, &target_win);
             let _ = SetConsoleScreenBufferSize(h, COORD { x: cols, y: rows });
         }
     }

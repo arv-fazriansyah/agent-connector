@@ -262,6 +262,7 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
 .content-wrap {
   flex: 1;
   min-width: 0;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
@@ -321,10 +322,12 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
 /* Main workspace */
 .main {
   flex: 1;
-  padding: 24px 28px 40px;
+  padding: 20px 28px 24px;
   max-width: 1320px;
   width: 100%;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 .page-head {
   display: flex;
@@ -332,7 +335,7 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 .page-head h1 {
   margin: 0;
@@ -346,10 +349,15 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
   font-size: 13.5px;
   color: var(--muted-foreground);
 }
-.page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .view { display: none; }
 .view.is-active { display: block; }
+#view-dashboard.is-active {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 
 /* Buttons (shadcn variants) */
 .btn {
@@ -472,7 +480,17 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
   gap: 16px;
-  margin-bottom: 16px;
+  flex: 1;
+  min-height: 0;
+}
+.dash-grid > .card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dash-grid .release-strip {
+  margin-top: auto;
 }
 .card-head {
   display: flex;
@@ -830,10 +848,6 @@ code {
         <div>
           <h1 id="pageTitle">Dashboard</h1>
           <p id="pageSub">Ringkasan client, auto-update, dan sinkronisasi Dapodik.</p>
-        </div>
-        <div class="page-actions">
-          <button class="btn btn-sm" type="button" data-goto="dapodik">Data Dapodik</button>
-          <button class="btn btn-primary btn-sm" type="button" data-goto="clients">+ Buat Lisensi</button>
         </div>
       </div>
 

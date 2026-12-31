@@ -430,8 +430,8 @@ input[type="text"], input[type="password"], textarea, select {
 }
 textarea { height: auto; padding: 9px 11px; resize: vertical; }
 input:focus, textarea:focus, select:focus {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 16%, transparent);
+  border-color: color-mix(in srgb, var(--foreground) 35%, var(--border));
+  box-shadow: none;
 }
 input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
 .input-sm { height: 32px !important; font-size: 12.5px !important; }

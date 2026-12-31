@@ -93,7 +93,43 @@ async function runChunkedBatch(db, statements) {
 }
 
 /**
- * Simpan 1 endpoint Dapodik ke tabel relasional D1 secara atomik (replace data lama client_id).
+ * Helper Row-Level Diff: bandingkan baris baru vs `existingMap (pk -> raw_json)` di D1.
+ * Hanya menghasilkan statement INSERT OR REPLACE untuk baris baru/berubah, dan DELETE
+ * untuk pk yang hilang -> ubah 1 siswa dari 1.000 siswa = 1 D1 write (bukan 2.000!).
+ */
+export function diffRowsByRawJson(existingMap, incomingItems) {
+  const toUpsert = [];
+  const seen = new Set();
+  for (const item of incomingItems) {
+    seen.add(item.pk);
+    if (existingMap.get(item.pk) !== item.raw) {
+      toUpsert.push(item);
+    }
+  }
+  const toDelete = [];
+  for (const oldPk of existingMap.keys()) {
+    if (!seen.has(oldPk)) {
+      toDelete.push(oldPk);
+    }
+  }
+  return { toUpsert, toDelete };
+}
+
+async function loadExistingRawMap(db, table, pkCol, clientId) {
+  const res = await db
+    .prepare(`SELECT ${pkCol} AS pk, raw_json FROM ${table} WHERE client_id = ?`)
+    .bind(clientId)
+    .all();
+  const map = new Map();
+  for (const row of (res?.results || [])) {
+    map.set(String(row.pk), String(row.raw_json || ''));
+  }
+  return map;
+}
+
+/**
+ * Simpan 1 endpoint Dapodik ke tabel relasional D1 dengan Row-Level Diff
+ * (hemat hingga 2000x D1 row writes saat hanya sebagian kecil baris berubah).
  */
 export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Date.now()) {
   if (!VALID_ENDPOINTS.has(endpoint)) {
@@ -103,9 +139,20 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
 
   if (endpoint === 'getSekolah') {
     const first = rows[0];
+    const existing = await db
+      .prepare('SELECT raw_json FROM dapodik_sekolah WHERE client_id = ? LIMIT 1')
+      .bind(clientId)
+      .first();
     if (!first) {
-      await db.prepare('DELETE FROM dapodik_sekolah WHERE client_id = ?').bind(clientId).run();
-      return { count: 0 };
+      if (existing) {
+        await db.prepare('DELETE FROM dapodik_sekolah WHERE client_id = ?').bind(clientId).run();
+        return { count: 0, written: 1 };
+      }
+      return { count: 0, written: 0 };
+    }
+    const rawStr = JSON.stringify(first);
+    if (existing && existing.raw_json === rawStr) {
+      return { count: 1, written: 0 };
     }
     await db
       .prepare(
@@ -125,31 +172,38 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
         pick(first, 'kecamatan'),
         pick(first, 'kabupaten_kota', 'kabupaten'),
         pick(first, 'provinsi'),
-        JSON.stringify(first),
+        rawStr,
         now,
       )
       .run();
-    return { count: 1 };
+    return { count: 1, written: 1 };
   }
 
   if (endpoint === 'getPesertaDidik') {
-    const stmts = [db.prepare('DELETE FROM dapodik_peserta_didik WHERE client_id = ?').bind(clientId)];
+    const existingMap = await loadExistingRawMap(db, 'dapodik_peserta_didik', 'peserta_didik_id', clientId);
+    let idx = 0;
+    const incoming = rows.map((r) => {
+      idx += 1;
+      return { pk: pick(r, 'peserta_didik_id', 'registrasi_id', 'nisn') || `row-${idx}`, row: r, raw: JSON.stringify(r) };
+    });
+    const { toUpsert, toDelete } = diffRowsByRawJson(existingMap, incoming);
+    const stmts = [];
+    for (const delPk of toDelete) {
+      stmts.push(db.prepare('DELETE FROM dapodik_peserta_didik WHERE client_id = ? AND peserta_didik_id = ?').bind(clientId, delPk));
+    }
     const insertSql = `INSERT OR REPLACE INTO dapodik_peserta_didik (
       client_id, peserta_didik_id, registrasi_id, nisn, nipd, nama,
       jenis_kelamin, tempat_lahir, tanggal_lahir, agama,
       rombongan_belajar_id, nama_rombel, tingkat_pendidikan, semester_id,
       raw_json, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    let idx = 0;
-    for (const r of rows) {
-      idx += 1;
-      const pdId = pick(r, 'peserta_didik_id', 'registrasi_id', 'nisn') || `row-${idx}`;
+    for (const { pk, row: r, raw } of toUpsert) {
       stmts.push(
         db
           .prepare(insertSql)
           .bind(
             clientId,
-            pdId,
+            pk,
             pick(r, 'registrasi_id'),
             pick(r, 'nisn'),
             pick(r, 'nipd'),
@@ -162,25 +216,32 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
             pick(r, 'nama_rombel'),
             pick(r, 'tingkat_pendidikan_id', 'tingkat_pendidikan_id_str', 'tingkat_pendidikan'),
             pick(r, 'semester_id'),
-            JSON.stringify(r),
+            raw,
             now,
           ),
       );
     }
     await runChunkedBatch(db, stmts);
-    return { count: rows.length };
+    return { count: rows.length, written: stmts.length };
   }
 
   if (endpoint === 'getRombonganBelajar') {
-    const stmts = [db.prepare('DELETE FROM dapodik_rombel WHERE client_id = ?').bind(clientId)];
+    const existingMap = await loadExistingRawMap(db, 'dapodik_rombel', 'rombongan_belajar_id', clientId);
+    let idx = 0;
+    const incoming = rows.map((r) => {
+      idx += 1;
+      return { pk: pick(r, 'rombongan_belajar_id') || `row-${idx}`, row: r, raw: JSON.stringify(r) };
+    });
+    const { toUpsert, toDelete } = diffRowsByRawJson(existingMap, incoming);
+    const stmts = [];
+    for (const delPk of toDelete) {
+      stmts.push(db.prepare('DELETE FROM dapodik_rombel WHERE client_id = ? AND rombongan_belajar_id = ?').bind(clientId, delPk));
+    }
     const insertSql = `INSERT OR REPLACE INTO dapodik_rombel (
       client_id, rombongan_belajar_id, nama, tingkat_pendidikan_id, semester_id,
       ptk_id, ptk_nama, kurikulum, jumlah_anggota, raw_json, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    let idx = 0;
-    for (const r of rows) {
-      idx += 1;
-      const rbId = pick(r, 'rombongan_belajar_id') || `row-${idx}`;
+    for (const { pk, row: r, raw } of toUpsert) {
       const anggota = Array.isArray(r.anggota_rombel)
         ? r.anggota_rombel.length
         : Number(r.jumlah_anggota || 0) || 0;
@@ -189,7 +250,7 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
           .prepare(insertSql)
           .bind(
             clientId,
-            rbId,
+            pk,
             pick(r, 'nama'),
             pick(r, 'tingkat_pendidikan_id', 'tingkat_pendidikan_id_str'),
             pick(r, 'semester_id'),
@@ -197,32 +258,39 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
             pick(r, 'ptk_id_str', 'ptk_nama'),
             pick(r, 'kurikulum_id_str', 'kurikulum'),
             anggota,
-            JSON.stringify(r),
+            raw,
             now,
           ),
       );
     }
     await runChunkedBatch(db, stmts);
-    return { count: rows.length };
+    return { count: rows.length, written: stmts.length };
   }
 
   if (endpoint === 'getPTK') {
-    const stmts = [db.prepare('DELETE FROM dapodik_ptk WHERE client_id = ?').bind(clientId)];
+    const existingMap = await loadExistingRawMap(db, 'dapodik_ptk', 'ptk_id', clientId);
+    let idx = 0;
+    const incoming = rows.map((r) => {
+      idx += 1;
+      return { pk: pick(r, 'ptk_id', 'nuptk', 'nip') || `row-${idx}`, row: r, raw: JSON.stringify(r) };
+    });
+    const { toUpsert, toDelete } = diffRowsByRawJson(existingMap, incoming);
+    const stmts = [];
+    for (const delPk of toDelete) {
+      stmts.push(db.prepare('DELETE FROM dapodik_ptk WHERE client_id = ? AND ptk_id = ?').bind(clientId, delPk));
+    }
     const insertSql = `INSERT OR REPLACE INTO dapodik_ptk (
       client_id, ptk_id, nuptk, nip, nama, jenis_kelamin,
       tempat_lahir, tanggal_lahir, jenis_ptk, status_kepegawaian, email,
       raw_json, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    let idx = 0;
-    for (const r of rows) {
-      idx += 1;
-      const ptkId = pick(r, 'ptk_id', 'nuptk', 'nip') || `row-${idx}`;
+    for (const { pk, row: r, raw } of toUpsert) {
       stmts.push(
         db
           .prepare(insertSql)
           .bind(
             clientId,
-            ptkId,
+            pk,
             pick(r, 'nuptk'),
             pick(r, 'nip'),
             pick(r, 'nama'),
@@ -232,46 +300,53 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
             pick(r, 'jenis_ptk_id_str', 'jenis_ptk'),
             pick(r, 'status_kepegawaian_id_str', 'status_kepegawaian'),
             pick(r, 'email'),
-            JSON.stringify(r),
+            raw,
             now,
           ),
       );
     }
     await runChunkedBatch(db, stmts);
-    return { count: rows.length };
+    return { count: rows.length, written: stmts.length };
   }
 
   if (endpoint === 'getPengguna') {
-    const stmts = [db.prepare('DELETE FROM dapodik_pengguna WHERE client_id = ?').bind(clientId)];
+    const existingMap = await loadExistingRawMap(db, 'dapodik_pengguna', 'pengguna_id', clientId);
+    let idx = 0;
+    const incoming = rows.map((r) => {
+      idx += 1;
+      return { pk: pick(r, 'pengguna_id', 'username') || `row-${idx}`, row: r, raw: JSON.stringify(r) };
+    });
+    const { toUpsert, toDelete } = diffRowsByRawJson(existingMap, incoming);
+    const stmts = [];
+    for (const delPk of toDelete) {
+      stmts.push(db.prepare('DELETE FROM dapodik_pengguna WHERE client_id = ? AND pengguna_id = ?').bind(clientId, delPk));
+    }
     const insertSql = `INSERT OR REPLACE INTO dapodik_pengguna (
       client_id, pengguna_id, username, nama, peran, ptk_id, peserta_didik_id,
       raw_json, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    let idx = 0;
-    for (const r of rows) {
-      idx += 1;
-      const pgId = pick(r, 'pengguna_id', 'username') || `row-${idx}`;
+    for (const { pk, row: r, raw } of toUpsert) {
       stmts.push(
         db
           .prepare(insertSql)
           .bind(
             clientId,
-            pgId,
+            pk,
             pick(r, 'username'),
             pick(r, 'nama'),
             pick(r, 'peran_id_str', 'peran'),
             pick(r, 'ptk_id'),
             pick(r, 'peserta_didik_id'),
-            JSON.stringify(r),
+            raw,
             now,
           ),
       );
     }
     await runChunkedBatch(db, stmts);
-    return { count: rows.length };
+    return { count: rows.length, written: stmts.length };
   }
 
-  return { count: 0 };
+  return { count: 0, written: 0 };
 }
 
 export async function recordSyncLog(db, clientId, { trigger = 'manual', status = 'ok', counts = {}, errors = [], syncedAt = Date.now() }) {

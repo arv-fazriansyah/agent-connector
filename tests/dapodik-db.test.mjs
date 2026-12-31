@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractRows, parseWibHours, currentWibSlot } from '../src/dapodik-db.js';
+import { extractRows, parseWibHours, currentWibSlot, diffRowsByRawJson } from '../src/dapodik-db.js';
 
 test('extractRows menangani { rows: [...] }, { rows: {...} }, array, dan objek tunggal', () => {
   assert.deepEqual(extractRows({ results: 2, rows: [{ id: 1 }, { id: 2 }] }), [{ id: 1 }, { id: 2 }]);
@@ -22,4 +22,20 @@ test('currentWibSlot menghitung UTC+7 dengan tepat', () => {
   const slot = currentWibSlot(utcMs);
   assert.equal(slot.hhmm, '07:00');
   assert.equal(slot.dateSlot, '2026-12-31 07:00');
+});
+
+test('diffRowsByRawJson hanya upsert baris baru/berubah dan delete pk yang hilang', () => {
+  const existing = new Map([
+    ['id-1', '{"nama":"Budi"}'],
+    ['id-2', '{"nama":"Siti"}'],
+    ['id-3', '{"nama":"Andi"}'],
+  ]);
+  const incoming = [
+    { pk: 'id-1', raw: '{"nama":"Budi"}' },        // sama -> skip
+    { pk: 'id-2', raw: '{"nama":"Siti Rahma"}' },  // berubah -> upsert
+    { pk: 'id-4', raw: '{"nama":"Dewi"}' },        // baru -> upsert
+  ];
+  const { toUpsert, toDelete } = diffRowsByRawJson(existing, incoming);
+  assert.deepEqual(toUpsert.map((x) => x.pk), ['id-2', 'id-4']);
+  assert.deepEqual(toDelete, ['id-3']);
 });

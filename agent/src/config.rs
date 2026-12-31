@@ -61,7 +61,7 @@ pub struct Config {
     pub worker_url: String,
     pub client_id: String,
     pub client_token: String,
-    /// AUMID default untuk toast (opsional, kosong = pakai default Excel 2016)
+    /// AUMID default untuk toast (opsional, kosong = auto-detect default browser)
     pub app_id: String,
     /// Base URL Web Service Dapodik lokal, mis. http://localhost:5774/WebService/
     /// Default otomatis: `DEFAULT_DAPODIK_BASE_URL`.
@@ -149,14 +149,31 @@ impl Config {
     }
 }
 
-pub fn temp_config_dir() -> Option<std::path::PathBuf> {
+/// Direktori data permanen per-user: `%LOCALAPPDATA%\AgentConnector`
+/// (fallback ke `%TEMP%\agent-connector` bila `LOCALAPPDATA` tidak ada).
+pub fn app_data_dir() -> Option<std::path::PathBuf> {
+    if let Some(local) = env::var_os("LOCALAPPDATA") {
+        if !local.is_empty() {
+            return Some(std::path::PathBuf::from(local).join("AgentConnector"));
+        }
+    }
+    legacy_temp_config_dir()
+}
+
+/// Direktori lama di `%TEMP%\agent-connector` (untuk migrasi/fallback baca saja).
+pub fn legacy_temp_config_dir() -> Option<std::path::PathBuf> {
     env::var_os("TEMP")
         .or_else(|| env::var_os("TMP"))
         .map(|p| std::path::PathBuf::from(p).join("agent-connector"))
 }
 
-pub fn temp_config_path() -> Option<std::path::PathBuf> {
-    temp_config_dir().map(|d| d.join("client.json"))
+/// Alias ke `app_data_dir()` agar caller lama tetap kompatibel.
+pub fn temp_config_dir() -> Option<std::path::PathBuf> {
+    app_data_dir()
+}
+
+pub fn app_config_path() -> Option<std::path::PathBuf> {
+    app_data_dir().map(|d| d.join("client.json"))
 }
 
 fn find_client_json() -> Option<std::path::PathBuf> {
@@ -169,9 +186,13 @@ fn find_client_json() -> Option<std::path::PathBuf> {
             }
         }
     }
-    // Temp folder (plug-n-play): %TEMP%\agent-connector\client.json
-    if let Some(p) = temp_config_path() {
+    // Folder permanen per-user: %LOCALAPPDATA%\AgentConnector\client.json
+    if let Some(p) = app_config_path() {
         candidates.push(p);
+    }
+    // Fallback lokasi lama: %TEMP%\agent-connector\client.json
+    if let Some(d) = legacy_temp_config_dir() {
+        candidates.push(d.join("client.json"));
     }
     // Project root saat dev: CARGO_MANIFEST_DIR/..
     if let Ok(manifest_dir) = env::var("CARGO_MANIFEST_DIR") {
@@ -192,13 +213,14 @@ pub fn generate_client_id() -> String {
 }
 
 pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
-    // Simpan ke file config yang sama dengan yang dibaca (find_client_json),
-    // fallback ke folder TEMP bila config baru dibuat. Dengan begitu nilai
-    // dapodik_token yang di-set dari arg/env/prompt persist di lokasi yang
-    // akan dibaca lagi pada run berikutnya.
-    let path = find_client_json()
-        .or_else(temp_config_path)
-        .ok_or("tidak bisa menentukan lokasi simpan config")?;
+    // Simpan ke file config yang sudah ada (kecuali jika masih di folder TEMP lama,
+    // pindahkan ke %LOCALAPPDATA%\AgentConnector\client.json agar permanen).
+    let legacy_path = legacy_temp_config_dir().map(|d| d.join("client.json"));
+    let existing = find_client_json();
+    let path = match existing {
+        Some(ref p) if legacy_path.as_ref() != Some(p) => p.clone(),
+        _ => app_config_path().ok_or("tidak bisa menentukan lokasi simpan config")?,
+    };
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("gagal buat folder config: {e}"))?;
     }

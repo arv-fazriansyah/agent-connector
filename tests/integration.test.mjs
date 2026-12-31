@@ -193,6 +193,12 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
     assert.deepEqual(await res.json(), { ok: true, service: 'agent-connector' });
   });
 
+  await t.test('/agent/latest mengembalikan available:false saat env rilis belum diset', async () => {
+    const res = await fetch(`${BASE}/agent/latest`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, available: false });
+  });
+
   await t.test('/send menolak tanpa token / token salah', async () => {
     const noAuth = await postSend({ client_id: 'pc-001', message: 'x' }, null);
     assert.equal(noAuth.status, 401);

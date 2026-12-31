@@ -584,7 +584,7 @@ code {
           </div>
           <div class="field field-full">
             <label for="sendAppId">App ID / AUMID (opsional)</label>
-            <input id="sendAppId" placeholder="Microsoft.Office.EXCEL.EXE.15">
+            <input id="sendAppId" placeholder="Kosong = auto-detect browser default (Chrome / MSEdge)">
           </div>
           <div class="field field-full">
             <label for="sendMessage">Message</label>

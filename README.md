@@ -33,6 +33,7 @@ Jika client offline: DO menyimpan **maks 1 pesan pending per client** (overwrite
 
 ## Endpoint Worker
 - `GET /health` (publik).
+- `GET /agent/latest` (publik; info versi terbaru installer `{ available, version, url, sha256 }` dari env `AGENT_LATEST_VERSION`, `AGENT_LATEST_URL`, `AGENT_LATEST_SHA256`).
 - `GET /admin` (GUI admin web; auth dilakukan di browser via token admin).
 - `GET /ws` (upgrade WebSocket, header `Authorization: Bearer <client_token>`).
 - `POST /send` (Bearer `WEBHOOK_TOKEN`) body `{"client_id","title?","message","app_id?"}`.
@@ -81,13 +82,13 @@ Catatan: `/send`, `/status`, `/dapodik/latest`, dan `/admin/api/*` memerlukan au
 Jangan commit/print secret. `.dev.vars` hanya lokal (gitignored). Token client bersifat stateless; revoke dilakukan dengan flag `revoked` di DO client (WS connect ditolak 403). Catatan: token client bersifat stateless; "revoke" dilakukan dengan flag revoked di DO client (koneksi WS ditolak 403).
 
 ## Konfigurasi agent (`client.json`)
-Lokasi dibaca: folder exe → parent exe → `%TEMP%\agent-connector\client.json` → `CARGO_MANIFEST_DIR/../client.json`. Env override tersedia.
+Lokasi dibaca: folder exe → parent exe → `%LOCALAPPDATA%\AgentConnector\client.json` (fallback baca lama `%TEMP%\agent-connector\client.json`) → `CARGO_MANIFEST_DIR/../client.json`. Env override tersedia.
 
 ```json
 {
   "worker_url": "https://agent-connector.arvib-fazriansyah.workers.dev",
   "client_token": "<TOKEN>",
-  "app_id": "Microsoft.Office.EXCEL.EXE.15",
+  "app_id": "",
   "dapodik_base_url": "http://localhost:5774/WebService",
   "dapodik_token": "<TOKEN_DAPODIK>"
 }
@@ -95,7 +96,7 @@ Lokasi dibaca: folder exe → parent exe → `%TEMP%\agent-connector\client.json
 
 Env: `AGENT_CONNECTOR_WORKER_URL`, `AGENT_CONNECTOR_CLIENT_TOKEN`, `AGENT_CONNECTOR_APP_ID`, `DAPODIK_BASE_URL`, `DAPODIK_TOKEN`, `AGENT_CONNECTOR_ENROLL_CODE`, `AGENT_CONNECTOR_LICENSE`.
 
-`app_id` adalah Windows AppUserModelID untuk icon toast (default Excel 2016+ `.EXE.15`).
+`app_id` adalah Windows AppUserModelID untuk icon toast. Jika kosong, agent otomatis mendeteksi default browser Windows user (Chrome, Edge, Brave, Firefox, Opera, Vivaldi; fallback `MSEdge`).
 
 `dapodik_base_url` terisi otomatis default `http://localhost:5774/WebService` bila tidak di-set via `client.json`/env; yang perlu diisi hanya `dapodik_token` (token aplikasi yang dibuat Dapodik). Sesuaikan port bila instalasi Dapodik memakai port lain.
 
@@ -126,7 +127,7 @@ Env: `AGENT_CONNECTOR_WORKER_URL`, `AGENT_CONNECTOR_CLIENT_TOKEN`, `AGENT_CONNEC
 Menu berperan sebagai **pengendali worker background**: ia tidak menjalankan WebSocket
 sendiri. `[1]` mem-`spawn` worker `--daemon` terpisah (proses **detached**, tanpa window)
 sehingga **menutup jendela menu tidak menghentikan agent**; `[2]` menghentikannya.
-PID worker disimpan di `%TEMP%\agent-connector\agent.pid`.
+PID worker disimpan di `%LOCALAPPDATA%\AgentConnector\agent.pid`.
 ```
 === Agent Connector ===
 Status   : aktif (PID 1234) | Dapodik token: diset
@@ -143,13 +144,13 @@ aktif sepanjang worker hidup.
 
 Perilaku aktivasi:
 - Jika config sudah ada: argumen `--license/--enroll` tidak menimpa; agent langsung jalan.
-- Jika config belum ada: token/kode dipakai untuk aktivasi, config disimpan ke `client.json` di folder exe (fallback `%TEMP%\agent-connector\client.json`).
+- Jika config belum ada: token/kode dipakai untuk aktivasi, config disimpan ke `client.json` di `%LOCALAPPDATA%\AgentConnector\client.json`.
 - Agent reconnect otomatis saat koneksi putus.
 
 Menyetel `dapodik_token` (untuk sync Dapodik) bisa lewat salah satu, prioritas tertinggi ke terendah:
 1. Argumen `--dapodik-token "<TOKEN>"` / `--dapodik-token=<TOKEN>` / `--token-dapodik`.
 2. Env `DAPODIK_TOKEN`.
-3. File `dapodik_token.txt` (isi token, boleh di folder exe atau `%TEMP%\agent-connector\`).
+3. File `dapodik_token.txt` (isi token, boleh di folder exe atau `%LOCALAPPDATA%\AgentConnector\`).
 4. Saat aktivasi interaktif (double-click, config belum ada): agent bertanya `Token Dapodik (opsional, Enter untuk lewati)`.
 
 Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, jadi dipakai di run berikutnya. `dapodik_base_url` tetap default otomatis; bila port Dapodik berbeda, sesuaikan via `client.json`/env `DAPODIK_BASE_URL`.
@@ -159,7 +160,7 @@ Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, 
 - `--autostart`: mendaftarkan `"<path-exe>" --daemon` ke registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sehingga agent **otomatis** berjalan (headless) setiap user login. Tidak membuat file script/shortcut.
 - `--remove-autostart`: hapus entri autostart tersebut.
 - Menu `[1]`/`[2]` juga mengelola worker background: `[1]` menjalankan `"<path-exe>" --daemon`
-  sebagai proses **detached** (PID di `%TEMP%\agent-connector\agent.pid`) sekaligus mendaftarkan
+  sebagai proses **detached** (PID di `%LOCALAPPDATA%\AgentConnector\agent.pid`) sekaligus mendaftarkan
   autostart; `[2]` menghentikan worker tersebut (kill via PID) dan menghapus autostart.
   Dengan ini agent tetap jalan walau jendela menu ditutup.
 
@@ -181,6 +182,20 @@ cargo test
 $env:RUSTFLAGS="-C target-feature=+crt-static"; cargo build --release
 ```
 Binary release: `agent/target/release/agent-connector.exe` (copy ke `dist/` bila perlu).
+
+Installer Windows (Inno Setup):
+```powershell
+ISCC.exe /DMyAppVersion=0.1.0 installer\agent-connector.iss
+```
+Output installer: `dist/AgentConnector-Setup-0.1.0.exe` (install per-user ke `%LOCALAPPDATA%\Programs\AgentConnector`, autostart, `AppMutex`, dan uninstaller resmi).
+
+### Silent Auto-Update
+Saat merilis versi baru (mis. `0.2.0`):
+1. Naikkan `version` di `agent/Cargo.toml` dan `agent/assets/icon.rc`.
+2. Build `agent-connector.exe` lalu buat installer `AgentConnector-Setup-0.2.0.exe`.
+3. Hitung SHA-256: `(Get-FileHash dist\AgentConnector-Setup-0.2.0.exe -Algorithm SHA256).Hash.ToLower()`.
+4. Upload installer ke GitHub Releases (`v0.2.0`).
+5. Set variabel Worker (`AGENT_LATEST_VERSION`, `AGENT_LATEST_URL`, `AGENT_LATEST_SHA256`) lalu deploy. Agent `--daemon` akan cek otomatis (30 detik setelah start + tiap 6 jam), verifikasi SHA-256, dan upgrade silent tanpa menghapus `client.json`.
 
 ## Deploy / secrets (manual, perlu persetujuan)
 ```powershell

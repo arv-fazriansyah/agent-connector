@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::Notify;
 use tokio::time::sleep;
 use tokio_tungstenite::{
     connect_async,
@@ -44,6 +45,7 @@ pub struct WsControl {
     pub state: Arc<AtomicU8>,
     pub last_message: Arc<Mutex<String>>,
     pub last_error: Arc<Mutex<String>>,
+    pub update_trigger: Arc<Notify>,
 }
 
 impl WsControl {
@@ -53,6 +55,7 @@ impl WsControl {
             state: Arc::new(AtomicU8::new(STATE_STOPPED)),
             last_message: Arc::new(Mutex::new(String::new())),
             last_error: Arc::new(Mutex::new(String::new())),
+            update_trigger: Arc::new(Notify::new()),
         }
     }
 
@@ -129,6 +132,13 @@ async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), S
             msg = read.next() => {
                 match msg {
                     Some(Ok(Message::Text(text))) => {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                            if v.get("type").and_then(|t| t.as_str()) == Some("check_update") {
+                                log("updater", "perintah check_update diterima");
+                                ctl.update_trigger.notify_one();
+                                continue;
+                            }
+                        }
                         match parse_notification(&text) {
                             Ok(notif) => {
                                 let title = notif.title;

@@ -5,7 +5,60 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Nama nilai registry untuk entri autostart.
 pub const AUTOSTART_VALUE: &str = "AgentConnector";
+/// Nama Windows Named Mutex (harus cocok dengan `AppMutex` di Inno Setup).
+pub const APP_MUTEX_NAME: &str = "Local\\AgentConnectorMutex";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// Handle Windows Named Mutex untuk menandai proses daemon sedang aktif
+/// sehingga installer Inno Setup (`AppMutex`) bisa mendeteksi & menutupnya rapi.
+pub struct AppMutexGuard {
+    #[cfg(windows)]
+    handle: *mut u8,
+}
+
+#[cfg(windows)]
+unsafe impl Send for AppMutexGuard {}
+
+impl Drop for AppMutexGuard {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            extern "system" {
+                fn CloseHandle(hObject: *mut u8) -> i32;
+            }
+            if !self.handle.is_null() {
+                unsafe {
+                    let _ = CloseHandle(self.handle);
+                }
+            }
+        }
+    }
+}
+
+/// Buat/pegang Named Mutex `Local\AgentConnectorMutex` selama proses daemon hidup.
+pub fn acquire_app_mutex() -> Option<AppMutexGuard> {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn CreateMutexW(
+                lpMutexAttributes: *mut u8,
+                bInitialOwner: i32,
+                lpName: *const u16,
+            ) -> *mut u8;
+        }
+        let wide: Vec<u16> = APP_MUTEX_NAME.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, wide.as_ptr()) };
+        if handle.is_null() {
+            None
+        } else {
+            Some(AppMutexGuard { handle })
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Some(AppMutexGuard {})
+    }
+}
 
 /// Jalankan agent sebagai proses background yang terdaftar: `"<exe>" --daemon`.
 /// Dipakai sebagai data entri autostart (Windows akan menjalankan ini saat login).
@@ -378,7 +431,7 @@ pub fn resize_console(cols: i16, rows: i16) {
 // (tanpa window) sehingga menutup jendela menu tidak mematikan agent, [2]
 // menghentikannya. PID disimpan ke file di samping client.json.
 
-/// Lokasi file PID worker background: `%TEMP%\agent-connector\agent.pid`.
+/// Lokasi file PID worker background: `%LOCALAPPDATA%\AgentConnector\agent.pid`.
 fn pid_file() -> Option<std::path::PathBuf> {
     crate::config::temp_config_dir().map(|d| d.join("agent.pid"))
 }

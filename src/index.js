@@ -420,6 +420,22 @@ export default {
       });
     }
 
+    // GET /agent/latest (publik: info versi terbaru installer untuk silent auto-update)
+    if (request.method === 'GET' && url.pathname === '/agent/latest') {
+      const version = (env.AGENT_LATEST_VERSION || '').trim();
+      const downloadUrl = (env.AGENT_LATEST_URL || '').trim();
+      const sha256 = (env.AGENT_LATEST_SHA256 || '').trim().toLowerCase();
+      if (!version || !downloadUrl || !/^[a-f0-9]{64}$/.test(sha256)) {
+        return new Response(JSON.stringify({ ok: true, available: false }), {
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ ok: true, available: true, version, url: downloadUrl, sha256 }),
+        { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } },
+      );
+    }
+
     // GET /admin (GUI)
     if (request.method === 'GET' && url.pathname === '/admin') {
       return new Response(ADMIN_HTML, {

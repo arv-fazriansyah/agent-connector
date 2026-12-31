@@ -1,0 +1,85 @@
+; Inno Setup Script untuk Agent Connector
+; Build: ISCC.exe /DMyAppVersion=0.1.0 installer\agent-connector.iss
+
+#ifndef MyAppVersion
+  #define MyAppVersion "0.1.0"
+#endif
+
+#define MyAppName "Agent Connector"
+#define MyAppPublisher "Agent Connector"
+#define MyAppExeName "agent-connector.exe"
+
+[Setup]
+; AppId tetap agar upgrade in-place selalu mengenali instalasi versi sebelumnya.
+AppId={{B4E8A6C2-9F31-4D7E-A512-7C8E2F901D4A}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={localappdata}\Programs\AgentConnector
+DefaultGroupName={#MyAppName}
+UsePreviousAppDir=no
+; 1-Click Installer: tanpa wizard Next-Next, langsung ekstrak & jalankan.
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+ShowLanguageDialog=no
+; Per-user install: tidak butuh hak admin / UAC.
+PrivilegesRequired=lowest
+OutputDir=..\dist
+OutputBaseFilename=AgentConnector-Setup-{#MyAppVersion}
+SetupIconFile=..\agent\assets\icon.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+; Deteksi & tutup daemon yang sedang berjalan saat upgrade/uninstall.
+AppMutex=Local\AgentConnectorMutex
+CloseApplications=force
+RestartApplications=no
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Files]
+Source: "..\agent\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+
+[Registry]
+; Autostart per-user (headless) setiap Windows login.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AgentConnector"; ValueData: """{app}\{#MyAppExeName}"" --daemon"; Flags: uninsdeletevalue
+; Bersihkan entri autostart nama lama (jika ada) agar tidak dobel.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "NotifDoAgent"; Flags: deletevalue
+
+[Run]
+; Install pertama (belum ada client.json): buka layar aktivasi/menu interaktif.
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: NeedsFirstSetup
+; Upgrade / sudah teraktivasi: langsung jalankan daemon di background.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--daemon"; Flags: nowait runhidden; Check: HasExistingConfig
+
+[Code]
+function HasExistingConfig: Boolean;
+begin
+  Result :=
+    FileExists(ExpandConstant('{localappdata}\AgentConnector\client.json')) or
+    FileExists(ExpandConstant('{app}\client.json'));
+end;
+
+function NeedsFirstSetup: Boolean;
+begin
+  Result := not HasExistingConfig;
+end;
+
+// Hentikan proses daemon lama secara halus sebelum menimpa binary saat upgrade.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExeName} /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+end;

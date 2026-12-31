@@ -3,6 +3,7 @@ mod dapodik;
 mod messages;
 mod menu;
 mod notify;
+mod updater;
 mod winmod;
 mod ws;
 
@@ -231,15 +232,23 @@ async fn main() {
     let mut sup = tokio::spawn(ws::supervise(shared.clone(), ctl.clone()));
 
     if daemon {
-        // Headless: tersembunyi + auto-connect; berhenti saat Ctrl+C / logoff.
+        // Headless: pegang Named Mutex (agar Inno Setup bisa mendeteksi proses aktif),
+        // sembunyikan console, auto-connect WS, dan jalankan silent auto-updater.
+        let _app_mutex = winmod::acquire_app_mutex();
         winmod::hide_console_window();
         ctl.start();
+        let mut upd = tokio::spawn(updater::supervise_updates(
+            shared.clone(),
+            ctl.update_trigger.clone(),
+        ));
         tokio::select! {
             _ = &mut sup => {}
+            _ = &mut upd => {}
             _ = tokio::signal::ctrl_c() => eprintln!("[agent] berhenti (Ctrl+C)"),
         }
         ctl.stop();
         sup.abort();
+        upd.abort();
     } else {
         // Jika dibuka di Windows Terminal (default terminal Win11), API resize
         // console klasik tidak berlaku -> relaunch di conhost.exe (host klasik)

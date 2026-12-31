@@ -62,9 +62,9 @@ test('session token menolak secret salah, payload diubah, atau format buruk', as
 });
 
 test('parseCookies membaca beberapa cookie dan mengabaikan yang rusak', () => {
-  const parsed = parseCookies('a=1; notif_admin_session=abc.def; b=hello%20world; tanpa-sama-dengan; a=duplikat');
+  const parsed = parseCookies('a=1; agent_connector_session=abc.def; b=hello%20world; tanpa-sama-dengan; a=duplikat');
   assert.equal(parsed.a, '1');
-  assert.equal(parsed.notif_admin_session, 'abc.def');
+  assert.equal(parsed.agent_connector_session, 'abc.def');
   assert.equal(parsed.b, 'hello world');
   assert.equal(parsed['tanpa-sama-dengan'], undefined);
   assert.deepEqual(parseCookies(undefined), {});

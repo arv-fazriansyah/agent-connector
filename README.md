@@ -1,10 +1,10 @@
-﻿# notif-do (WS Toast Bridge)
+﻿# agent-connector
 
 Jembatan notifikasi Windows berbasis **Cloudflare Worker + Durable Object (DO)** dan **agent Rust**. Agent membuka koneksi **WebSocket keluar** ke Worker (tanpa port publik/tunnel), lalu menampilkan toast Windows saat ada notifikasi.
 
 ## Arsitektur
 - `src/index.js` (Cloudflare Worker + DO `ClientSession`): routing, auth, antrian pesan, penyimpanan snapshot Dapodik.
-- `agent/` (Rust, binary `notif-do-agent.exe`): koneksi WS ke Worker, tampilkan toast Windows, sync data Dapodik lokal saat connect/reconnect.
+- `agent/` (Rust, binary `agent-connector.exe`): koneksi WS ke Worker, tampilkan toast Windows, sync data Dapodik lokal saat connect/reconnect.
 - 1 `client_id` = 1 Durable Object (`env.CLIENTS.getByName(client_id)`).
 - State DO disimpan di SQLite DO (`new_sqlite_classes`), diakses via `this.state.storage.sql`.
 - Tanpa KV, tanpa tunnel inbound.
@@ -59,7 +59,7 @@ Catatan: `/send`, `/status`, `/dapodik/latest`, dan `/admin/api/*` memerlukan au
 ## Admin GUI
 - Buka `https://<worker>/admin` -> tampil halaman login (password saja).
 - Setelah login: dashboard dengan sidebar (Dashboard, Clients, Kirim Pesan) + tombol logout.
-- Sesi disimpan di cookie `notif_admin_session` (HMAC, HttpOnly, SameSite=Strict, 8 jam). `WEBHOOK_TOKEN` tidak pernah diketik di browser.
+- Sesi disimpan di cookie `agent_connector_session` (HMAC, HttpOnly, SameSite=Strict, 8 jam). `WEBHOOK_TOKEN` tidak pernah diketik di browser.
 - Fitur: statistik client, list client, buat token/lisensi, detail, kirim pesan (Client ID kosong = broadcast ke semua client), revoke/unrevoke, clear data, hapus dari registry.
 - Registry client terpusat disimpan di DO singleton `__registry__` (binding DO yang sama). Client dicatat saat mint token admin, enroll, atau koneksi WS berhasil.
 
@@ -74,18 +74,18 @@ Catatan: `/send`, `/status`, `/dapodik/latest`, dan `/admin/api/*` memerlukan au
   Simpan hasilnya sebagai `ADMIN_PASSWORD_HASH` di `.dev.vars` (lokal) atau `wrangler secret put ADMIN_PASSWORD_HASH` (produksi).
 - Generate token manual:
   ```powershell
-  cd C:\Users\Fazriansyah\Project-AI\notif-do
+  cd C:\Users\Fazriansyah\Project-AI\agent-connector
   node scripts/make-token.mjs <client_id>
   ```
 
 Jangan commit/print secret. `.dev.vars` hanya lokal (gitignored). Token client bersifat stateless; revoke dilakukan dengan flag `revoked` di DO client (WS connect ditolak 403). Catatan: token client bersifat stateless; "revoke" dilakukan dengan flag revoked di DO client (koneksi WS ditolak 403).
 
 ## Konfigurasi agent (`client.json`)
-Lokasi dibaca: folder exe → parent exe → `%TEMP%\notif-do\client.json` → `CARGO_MANIFEST_DIR/../client.json`. Env override tersedia.
+Lokasi dibaca: folder exe → parent exe → `%TEMP%\agent-connector\client.json` → `CARGO_MANIFEST_DIR/../client.json`. Env override tersedia.
 
 ```json
 {
-  "worker_url": "https://notif-do.arvib-fazriansyah.workers.dev",
+  "worker_url": "https://agent-connector.arvib-fazriansyah.workers.dev",
   "client_token": "<TOKEN>",
   "app_id": "Microsoft.Office.EXCEL.EXE.15",
   "dapodik_base_url": "http://localhost:5774/WebService",
@@ -93,7 +93,7 @@ Lokasi dibaca: folder exe → parent exe → `%TEMP%\notif-do\client.json` → `
 }
 ```
 
-Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL`, `DAPODIK_TOKEN`, `NOTIF_ENROLL_CODE`, `NOTIF_LICENSE`.
+Env: `AGENT_CONNECTOR_WORKER_URL`, `AGENT_CONNECTOR_CLIENT_TOKEN`, `AGENT_CONNECTOR_APP_ID`, `DAPODIK_BASE_URL`, `DAPODIK_TOKEN`, `AGENT_CONNECTOR_ENROLL_CODE`, `AGENT_CONNECTOR_LICENSE`.
 
 `app_id` adalah Windows AppUserModelID untuk icon toast (default Excel 2016+ `.EXE.15`).
 
@@ -102,33 +102,33 @@ Env: `NOTIF_WORKER_URL`, `NOTIF_CLIENT_TOKEN`, `NOTIF_APP_ID`, `DAPODIK_BASE_URL
 ## Menjalankan agent
 ```powershell
 # Mode interaktif: tampilkan MENU di terminal (double-click juga bisa)
-.\notif-do-agent.exe
+.\agent-connector.exe
 
 # Mode daemon/headless: tanpa menu, auto-connect, window tersembunyi (untuk background/autostart)
-.\notif-do-agent.exe --daemon
+.\agent-connector.exe --daemon
 
 # Daftar autostart user (agent jalan otomatis saat login, headless) -- lalu keluar
-.\notif-do-agent.exe --autostart
+.\agent-connector.exe --autostart
 # Hapus autostart -- lalu keluar
-.\notif-do-agent.exe --remove-autostart
+.\agent-connector.exe --remove-autostart
 
 # aktivasi via argumen (token per-PC atau kode enroll)
-.\notif-do-agent.exe --license "<TOKEN_ATAU_KODE_ENROLL>"
+.\agent-connector.exe --license "<TOKEN_ATAU_KODE_ENROLL>"
 
 # enroll eksplisit
-.\notif-do-agent.exe --enroll "<KODE_ENROLL>"
+.\agent-connector.exe --enroll "<KODE_ENROLL>"
 
 # set token Dapodik (bisa digabung argumen lain; persist ke client.json)
-.\notif-do-agent.exe --dapodik-token "<DAPODIK_TOKEN>"
+.\agent-connector.exe --dapodik-token "<DAPODIK_TOKEN>"
 ```
 
 ### Menu interaktif (tanpa `--daemon`)
 Menu berperan sebagai **pengendali worker background**: ia tidak menjalankan WebSocket
 sendiri. `[1]` mem-`spawn` worker `--daemon` terpisah (proses **detached**, tanpa window)
 sehingga **menutup jendela menu tidak menghentikan agent**; `[2]` menghentikannya.
-PID worker disimpan di `%TEMP%\notif-do\agent.pid`.
+PID worker disimpan di `%TEMP%\agent-connector\agent.pid`.
 ```
-=== Notif Agent ===
+=== Agent Connector ===
 Status   : aktif (PID 1234) | Dapodik token: diset
  [1] Start   – nyalakan background + daftarkan autostart
  [2] Stop    – hentikan background + hapus autostart
@@ -143,13 +143,13 @@ aktif sepanjang worker hidup.
 
 Perilaku aktivasi:
 - Jika config sudah ada: argumen `--license/--enroll` tidak menimpa; agent langsung jalan.
-- Jika config belum ada: token/kode dipakai untuk aktivasi, config disimpan ke `client.json` di folder exe (fallback `%TEMP%\notif-do\client.json`).
+- Jika config belum ada: token/kode dipakai untuk aktivasi, config disimpan ke `client.json` di folder exe (fallback `%TEMP%\agent-connector\client.json`).
 - Agent reconnect otomatis saat koneksi putus.
 
 Menyetel `dapodik_token` (untuk sync Dapodik) bisa lewat salah satu, prioritas tertinggi ke terendah:
 1. Argumen `--dapodik-token "<TOKEN>"` / `--dapodik-token=<TOKEN>` / `--token-dapodik`.
 2. Env `DAPODIK_TOKEN`.
-3. File `dapodik_token.txt` (isi token, boleh di folder exe atau `%TEMP%\notif-do\`).
+3. File `dapodik_token.txt` (isi token, boleh di folder exe atau `%TEMP%\agent-connector\`).
 4. Saat aktivasi interaktif (double-click, config belum ada): agent bertanya `Token Dapodik (opsional, Enter untuk lewati)`.
 
 Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, jadi dipakai di run berikutnya. `dapodik_base_url` tetap default otomatis; bila port Dapodik berbeda, sesuaikan via `client.json`/env `DAPODIK_BASE_URL`.
@@ -159,7 +159,7 @@ Nilai dari sumber 1–3 langsung ditambahkan ke `client.json` saat agent start, 
 - `--autostart`: mendaftarkan `"<path-exe>" --daemon` ke registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sehingga agent **otomatis** berjalan (headless) setiap user login. Tidak membuat file script/shortcut.
 - `--remove-autostart`: hapus entri autostart tersebut.
 - Menu `[1]`/`[2]` juga mengelola worker background: `[1]` menjalankan `"<path-exe>" --daemon`
-  sebagai proses **detached** (PID di `%TEMP%\notif-do\agent.pid`) sekaligus mendaftarkan
+  sebagai proses **detached** (PID di `%TEMP%\agent-connector\agent.pid`) sekaligus mendaftarkan
   autostart; `[2]` menghentikan worker tersebut (kill via PID) dan menghapus autostart.
   Dengan ini agent tetap jalan walau jendela menu ditutup.
 
@@ -168,23 +168,23 @@ Mengapa bukan service Windows: service jalan di Session 0 (terisolasi dari deskt
 ## Build & test
 Worker (Node):
 ```powershell
-cd C:\Users\Fazriansyah\Project-AI\notif-do
+cd C:\Users\Fazriansyah\Project-AI\agent-connector
 node --test tests/pending.test.mjs tests/protocol.test.mjs
 node --test tests/integration.test.mjs
 ```
 
 Agent (Rust):
 ```powershell
-cd C:\Users\Fazriansyah\Project-AI\notif-do\agent
+cd C:\Users\Fazriansyah\Project-AI\agent-connector\agent
 $env:PATH="$env:USERPROFILE\.cargo\bin;$env:PATH"
 cargo test
 $env:RUSTFLAGS="-C target-feature=+crt-static"; cargo build --release
 ```
-Binary release: `agent/target/release/notif-do-agent.exe` (copy ke `dist/` bila perlu).
+Binary release: `agent/target/release/agent-connector.exe` (copy ke `dist/` bila perlu).
 
 ## Deploy / secrets (manual, perlu persetujuan)
 ```powershell
-cd C:\Users\Fazriansyah\Project-AI\notif-do
+cd C:\Users\Fazriansyah\Project-AI\agent-connector
 wrangler secret put WEBHOOK_TOKEN
 wrangler secret put AGENT_SECRET
 wrangler secret put ENROLL_CODE
@@ -197,4 +197,4 @@ Jangan push/deploy tanpa persetujuan eksplisit. Sebelum push, buat backup lokal 
 - `dist/`, `.dev.vars`, `agent/client.json`, log, dan `secrets.json` di-ignore (`.gitignore`).
 - Dapodik lokal adalah HTTP lokal (bukan WebSocket). Asumsi auth saat ini: `Authorization: Bearer <dapodik_token>`; sesuaikan bila instalasi Dapodik berbeda.
 - Integrasi Dapodik mengirim snapshot saat connect/reconnect saja (tanpa polling). Perubahan di tengah sesi butuh reconnect/trigger baru.
-- Worker produksi: `https://notif-do.arvib-fazriansyah.workers.dev`.
+- Worker produksi: `https://agent-connector.arvib-fazriansyah.workers.dev`.

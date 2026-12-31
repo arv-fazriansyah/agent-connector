@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 
-pub const DEFAULT_WORKER_URL: &str = "https://notif-do.arvib-fazriansyah.workers.dev";
+pub const DEFAULT_WORKER_URL: &str = "https://agent-connector.arvib-fazriansyah.workers.dev";
 
 /// Base URL Web Service Lokal Dapodik yang dipakai bila `client.json`/env tidak mengaturnya.
 /// Dapodik lokal umumnya berjalan di port 5774 (bisa berbeda tergantung instalasi).
@@ -107,11 +107,11 @@ fn build_config(
         .filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().to_string())
         .or(file_client_token)
-        .ok_or("client_token tidak ditemukan (file client.json atau env NOTIF_CLIENT_TOKEN)")?;
+        .ok_or("client_token tidak ditemukan (file client.json atau env AGENT_CONNECTOR_CLIENT_TOKEN)")?;
 
     let client_id = client_id_from_token(&client_token)?;
 
-    let app_id = env::var("NOTIF_APP_ID").ok().filter(|s| !s.trim().is_empty())
+    let app_id = env::var("AGENT_CONNECTOR_APP_ID").ok().filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().to_string())
         .or(file_app_id)
         .unwrap_or_default();
@@ -143,8 +143,8 @@ impl Config {
         .map(fs::read_to_string)
         .transpose()
         .map_err(|e| format!("gagal baca client.json: {e}"))?;
-        let worker_url = env::var("NOTIF_WORKER_URL").ok().filter(|s| !s.trim().is_empty());
-        let client_token = env::var("NOTIF_CLIENT_TOKEN").ok().filter(|s| !s.trim().is_empty());
+        let worker_url = env::var("AGENT_CONNECTOR_WORKER_URL").ok().filter(|s| !s.trim().is_empty());
+        let client_token = env::var("AGENT_CONNECTOR_CLIENT_TOKEN").ok().filter(|s| !s.trim().is_empty());
         build_config(file_content.as_deref(), worker_url, client_token)
     }
 }
@@ -152,7 +152,7 @@ impl Config {
 pub fn temp_config_dir() -> Option<std::path::PathBuf> {
     env::var_os("TEMP")
         .or_else(|| env::var_os("TMP"))
-        .map(|p| std::path::PathBuf::from(p).join("notif-do"))
+        .map(|p| std::path::PathBuf::from(p).join("agent-connector"))
 }
 
 pub fn temp_config_path() -> Option<std::path::PathBuf> {
@@ -169,7 +169,7 @@ fn find_client_json() -> Option<std::path::PathBuf> {
             }
         }
     }
-    // Temp folder (plug-n-play): %TEMP%\notif-do\client.json
+    // Temp folder (plug-n-play): %TEMP%\agent-connector\client.json
     if let Some(p) = temp_config_path() {
         candidates.push(p);
     }
@@ -298,7 +298,7 @@ pub fn enroll(worker_url: &str, enroll_code: &str, client_id: &str) -> Result<Co
 }
 
 /// Baca `dapodik_token` dari file `dapodik_token.txt` yang bisa ditaruh di
-/// folder exe atau `%TEMP%\notif-do\`. Mengembalikan None bila tidak ada.
+/// folder exe atau `%TEMP%\agent-connector\`. Mengembalikan None bila tidak ada.
 pub fn find_dapodik_token_file() -> Option<String> {
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(exe) = env::current_exe() {

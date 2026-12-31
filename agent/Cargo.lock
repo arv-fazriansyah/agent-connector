@@ -9,6 +9,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agent-connector"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "http",
+ "serde",
+ "serde_json",
+ "tauri-winrt-notification",
+ "tokio",
+ "tokio-tungstenite",
+ "ureq",
+ "url",
+ "winreg",
+]
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -447,22 +463,6 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "tempfile",
-]
-
-[[package]]
-name = "notif-do-agent"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "http",
- "serde",
- "serde_json",
- "tauri-winrt-notification",
- "tokio",
- "tokio-tungstenite",
- "ureq",
- "url",
- "winreg",
 ]
 
 [[package]]

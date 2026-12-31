@@ -13,7 +13,7 @@ use crate::winmod;
 /// autostart. Karena worker adalah proses terpisah (PID sendiri), menutup menu
 /// tidak mematikan agent. Berganti (return) saat user memilih Exit.
 pub fn run_menu(cfg: &Arc<Mutex<Config>>) {
-    winmod::set_console_title("Notif Agent");
+    winmod::set_console_title("Agent Connector");
     winmod::force_consolas_font(); // box-drawing ter-render benar
     winmod::enable_ansi(); // best-effort; aktifkan warna bila memang console
     loop {
@@ -161,7 +161,7 @@ fn print_screen(cfg: &Arc<Mutex<Config>>) {
 
     eprintln!();
     // Box 1: INFO
-    eprintln!("{}", box_top("NOTIF AGENT  v1.0"));
+    eprintln!("{}", box_top("AGENT CONNECTOR  v1.0"));
     eprintln!(
         "{}",
         kv_row("Klien", &client_id, &winmod::c("1;97", &client_id))

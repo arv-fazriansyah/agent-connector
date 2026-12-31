@@ -1,5 +1,5 @@
 ﻿/**
- * notif-do.gs â€” Kirim notifikasi Windows dari Google Sheets (sistem Durable Object).
+ * agent-connector.gs — Kirim notifikasi Windows dari Google Sheets (sistem Durable Object).
  *
  * Pasang: Google Sheets > Extensions > Apps Script > file baru > tempel > Save.
  *
@@ -15,7 +15,7 @@
  * Jangan bagikan/men-share script atau spreadsheet ini ke orang lain.
  */
 
-const WORKER_URL = 'https://notif-do.arvib-fazriansyah.workers.dev/send';
+const WORKER_URL = 'https://agent-connector.arvib-fazriansyah.workers.dev/send';
 const WEBHOOK_TOKEN = 'PASTE_WEBHOOK_TOKEN_DI_SINI';
 const SHEET_NAME = 'KIRIM PESAN';
 const DEFAULT_CLIENT_ID = 'pc-001';

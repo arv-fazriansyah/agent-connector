@@ -415,7 +415,7 @@ export default {
 
     // GET /health (publik, tidak butuh auth)
     if (request.method === 'GET' && url.pathname === '/health') {
-      return new Response(JSON.stringify({ ok: true, service: 'notif-do' }), {
+      return new Response(JSON.stringify({ ok: true, service: 'agent-connector' }), {
         headers: { 'content-type': 'application/json' },
       });
     }

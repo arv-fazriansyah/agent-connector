@@ -190,7 +190,7 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
   await t.test('health', async () => {
     const res = await fetch(`${BASE}/health`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true, service: 'notif-do' });
+    assert.deepEqual(await res.json(), { ok: true, service: 'agent-connector' });
   });
 
   await t.test('/send menolak tanpa token / token salah', async () => {
@@ -534,7 +534,7 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
     assert.equal(r.status, 200);
     assert.match(r.headers.get('content-type') || '', /text\/html/);
     const html = await r.text();
-    assert.match(html, /Notif DO Admin/);
+    assert.match(html, /Agent Connector Admin/);
     assert.match(html, /client_id/);
   });
 
@@ -706,7 +706,7 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
     const logout = await fetch(`${BASE}/admin/logout`, { method: 'POST' });
     assert.equal(logout.status, 200);
     const setCookie = logout.headers.get('set-cookie') || '';
-    assert.match(setCookie, /notif_admin_session=;/);
+    assert.match(setCookie, /agent_connector_session=;/);
     assert.match(setCookie, /Max-Age=0/);
     assert.match(setCookie, /HttpOnly/);
   });

@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Nama nilai registry untuk entri autostart.
-pub const AUTOSTART_VALUE: &str = "NotifDoAgent";
+pub const AUTOSTART_VALUE: &str = "AgentConnector";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// Jalankan agent sebagai proses background yang terdaftar: `"<exe>" --daemon`.
@@ -63,6 +63,9 @@ pub fn hide_console_window() {
     {
         extern "system" {
             fn GetConsoleWindow() -> isize;
+        }
+        #[link(name = "user32")]
+        extern "system" {
             fn ShowWindow(hwnd: isize, n_cmd_show: i32) -> i32;
         }
         const SW_HIDE: i32 = 0;
@@ -270,12 +273,12 @@ pub fn force_consolas_font() {
 
 /// Jika proses berjalan di dalam Windows Terminal (WT_SESSION ter-set), relaunch
 /// diri sendiri di conhost.exe (console host klasik) agar resize WinAPI bekerja,
-/// lalu minta caller exit. Guard `NOTIF_IN_CONHOST=1` mencegah loop.
+/// lalu minta caller exit. Guard `AGENT_CONNECTOR_IN_CONHOST=1` mencegah loop.
 /// Return true bila relaunch dilakukan (caller harus keluar).
 pub fn relaunch_in_conhost_if_wt() -> bool {
     #[cfg(windows)]
     {
-        if std::env::var_os("NOTIF_IN_CONHOST").is_some() {
+        if std::env::var_os("AGENT_CONNECTOR_IN_CONHOST").is_some() {
             return false; // sudah di conhost relaunch, jangan loop
         }
         if std::env::var_os("WT_SESSION").is_none() {
@@ -296,7 +299,7 @@ pub fn relaunch_in_conhost_if_wt() -> bool {
         for a in std::env::args_os().skip(1) {
             cmd.arg(a);
         }
-        cmd.env("NOTIF_IN_CONHOST", "1");
+        cmd.env("AGENT_CONNECTOR_IN_CONHOST", "1");
         match cmd.spawn() {
             Ok(_) => true,
             Err(_) => false,
@@ -375,7 +378,7 @@ pub fn resize_console(cols: i16, rows: i16) {
 // (tanpa window) sehingga menutup jendela menu tidak mematikan agent, [2]
 // menghentikannya. PID disimpan ke file di samping client.json.
 
-/// Lokasi file PID worker background: `%TEMP%\notif-do\agent.pid`.
+/// Lokasi file PID worker background: `%TEMP%\agent-connector\agent.pid`.
 fn pid_file() -> Option<std::path::PathBuf> {
     crate::config::temp_config_dir().map(|d| d.join("agent.pid"))
 }

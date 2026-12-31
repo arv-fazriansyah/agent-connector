@@ -1,4 +1,4 @@
-name = "notif-do"
+name = "agent-connector"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 

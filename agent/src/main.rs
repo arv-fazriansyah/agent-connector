@@ -31,13 +31,13 @@ fn arg_license() -> Option<String> {
     if let Some(v) = arg_value(&["--license", "--enroll", "--lisensi"]) {
         return Some(v);
     }
-    if let Some(v) = std::env::var("NOTIF_LICENSE").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    if let Some(v) = std::env::var("AGENT_CONNECTOR_LICENSE").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         return Some(v);
     }
-    if let Some(v) = std::env::var("NOTIF_ENROLL_CODE").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    if let Some(v) = std::env::var("AGENT_CONNECTOR_ENROLL_CODE").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         return Some(v);
     }
-    // Convenience: baca enroll_code.txt di sebelah exe atau di %TEMP%\notif-do\enroll_code.txt
+    // Convenience: baca enroll_code.txt di sebelah exe atau di %TEMP%\agent-connector\enroll_code.txt
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() { candidates.push(dir.join("enroll_code.txt")); }
@@ -55,7 +55,7 @@ fn arg_license() -> Option<String> {
 }
 
 fn arg_worker_url() -> Option<String> {
-    std::env::var("NOTIF_WORKER_URL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    std::env::var("AGENT_CONNECTOR_WORKER_URL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 fn arg_dapodik_token() -> Option<String> {
@@ -140,7 +140,7 @@ fn load_or_enroll(interactive: bool) -> Result<Config, String> {
                 ));
             }
             // Tidak ada config: minta lisensi/token secara interaktif (untuk UX double-click).
-            eprintln!("=== Notif Agent - Aktivasi ===");
+            eprintln!("=== Agent Connector - Aktivasi ===");
             eprintln!("Masukkan License, lalu Enter.");
             let input = prompt_line("License: ")?;
             let worker_url = arg_worker_url().unwrap_or_else(|| config::DEFAULT_WORKER_URL.to_string());
@@ -243,7 +243,7 @@ async fn main() {
     } else {
         // Jika dibuka di Windows Terminal (default terminal Win11), API resize
         // console klasik tidak berlaku -> relaunch di conhost.exe (host klasik)
-        // agar window bisa auto-fit. Guard env NOTIF_IN_CONHOST mencegah loop.
+        // agar window bisa auto-fit. Guard env AGENT_CONNECTOR_IN_CONHOST mencegah loop.
         if winmod::relaunch_in_conhost_if_wt() {
             ctl.stop();
             sup.abort();

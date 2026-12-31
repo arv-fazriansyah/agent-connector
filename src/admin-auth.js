@@ -9,7 +9,7 @@ const decoder = new TextDecoder();
 
 export const PASSWORD_HASH_PREFIX = 'pbkdf2$sha256';
 export const PBKDF2_DEFAULT_ITERATIONS = 100000;
-export const ADMIN_COOKIE_NAME = 'notif_admin_session';
+export const ADMIN_COOKIE_NAME = 'agent_connector_session';
 export const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
 function bytesToBase64Url(bytes) {

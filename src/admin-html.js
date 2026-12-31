@@ -4,7 +4,7 @@ export const ADMIN_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Notif DO Admin</title>
+<title>Agent Connector Admin</title>
 <style>
 :root {
   --bg: #f1f5f9;
@@ -411,7 +411,7 @@ code {
     <div class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
     </div>
-    <h1>Notif DO Admin</h1>
+    <h1>Agent Connector Admin</h1>
     <p class="sub">Masukkan password admin untuk mengelola client dan mengirim notifikasi.</p>
     <form id="loginForm" autocomplete="on">
       <div class="field">
@@ -421,7 +421,7 @@ code {
       <p id="loginError" class="login-error" role="alert"></p>
       <button id="loginBtn" class="btn btn-primary btn-block" type="submit">Masuk</button>
     </form>
-    <div class="login-foot">Notif DO &bull; Cloudflare Worker + Durable Object</div>
+    <div class="login-foot">Agent Connector &bull; Cloudflare Worker + Durable Object</div>
   </div>
 </div>
 
@@ -432,7 +432,7 @@ code {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
       </div>
       <div>
-        <strong>Notif DO</strong>
+        <strong>Agent Connector</strong>
         <small>Admin Panel</small>
       </div>
     </div>

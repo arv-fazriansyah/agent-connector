@@ -676,7 +676,20 @@ code {
   gap: 10px;
 }
 .modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.modal-body { padding: 16px 18px; max-height: 82vh; overflow-y: auto; }
+.detail-grid {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  row-gap: 10px;
+  column-gap: 12px;
+  font-size: 13px;
+  align-items: center;
+}
+.detail-k { color: var(--muted-foreground); font-size: 12.5px; }
+.detail-v { min-width: 0; word-break: break-all; }
+.detail-raw { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.detail-raw summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); user-select: none; }
+.detail-raw .code-box { margin-top: 8px; max-height: 220px; overflow-y: auto; }
+.modal-body { padding: 16px 18px; max-height: 85vh; overflow-y: auto; }
 .cmd-input {
   width: 100%;
   height: 44px;
@@ -1144,7 +1157,7 @@ code {
       <button id="btnCloseDetail" class="btn btn-ghost btn-icon" type="button">&times;</button>
     </div>
     <div class="modal-body">
-      <pre id="detailOut" class="code-box"></pre>
+      <div id="detailContent"></div>
     </div>
   </div>
 </div>
@@ -1554,8 +1567,29 @@ code {
       }
       if (act === 'detail') {
         var j = await api('/admin/api/clients/' + encodeURIComponent(id), { method: 'GET' });
+        var cl = j.client || {};
+        var st = j.status || {};
+        var dp = j.dapodik || {};
+        var cnt = dp.counts || {};
+        var statusHtml = st.revoked
+          ? '<span class="badge badge-bad"><span class="badge-dot"></span>Revoked</span>'
+          : (st.online ? '<span class="badge badge-ok"><span class="badge-dot"></span>Online</span>' : '<span class="badge badge-off"><span class="badge-dot"></span>Offline</span>');
+        var dapText = dp.has_data
+          ? esc(dp.sekolah || 'Ada data') + ' — Siswa: ' + (cnt.peserta_didik || 0) + ', Rombel: ' + (cnt.rombel || 0) + ', PTK: ' + (cnt.ptk || 0)
+          : '<span class="muted">Belum ada data</span>';
         $('detailTitle').textContent = 'Detail Client: ' + id;
-        $('detailOut').textContent = JSON.stringify(j, null, 2);
+        $('detailContent').innerHTML =
+          '<div class="detail-grid">' +
+            '<div class="detail-k">Status</div><div class="detail-v">' + statusHtml + '</div>' +
+            '<div class="detail-k">Client ID</div><div class="detail-v"><code>' + esc(cl.client_id || id) + '</code></div>' +
+            '<div class="detail-k">Versi Agent</div><div class="detail-v">' + (cl.agent_version ? '<code>v' + esc(String(cl.agent_version).replace(/^v/i, '')) + '</code>' : '<span class="muted">-</span>') + '</div>' +
+            '<div class="detail-k">Source</div><div class="detail-v">' + esc(cl.source || '-') + '</div>' +
+            '<div class="detail-k">Device ID</div><div class="detail-v">' + (st.device_id ? '<code>' + esc(st.device_id) + '</code>' : '<span class="muted">Belum terkunci</span>') + '</div>' +
+            '<div class="detail-k">Terakhir Aktif</div><div class="detail-v">' + esc(fmtTime(cl.last_seen_at)) + '</div>' +
+            '<div class="detail-k">Terdaftar</div><div class="detail-v">' + esc(fmtTime(cl.created_at)) + '</div>' +
+            '<div class="detail-k">Data Dapodik</div><div class="detail-v">' + dapText + '</div>' +
+          '</div>' +
+          '<details class="detail-raw"><summary>Lihat Raw JSON</summary><pre class="code-box">' + esc(JSON.stringify(j, null, 2)) + '</pre></details>';
         $('detailModal').hidden = false;
       }
       if (act === 'reset-device') {

@@ -748,6 +748,29 @@ code {
 .toast.ok { background: #14532d; color: #f0fdf4; border-color: #166534; }
 .toast.err { background: #7f1d1d; color: #fef2f2; border-color: #991b1b; }
 
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.settings-grid > .card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+.settings-foot {
+  margin-top: auto;
+  padding-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 960px) {
+  .settings-grid { grid-template-columns: 1fr; }
+}
 @media (max-width: 1024px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-grid { grid-template-columns: 1fr; }
@@ -1110,45 +1133,47 @@ code {
 
       <!-- Settings -->
       <section id="view-settings" class="view">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Auto-Update Agent</h2>
-              <p class="card-desc">Versi rilis terbaru dari GitHub Releases untuk silent auto-update semua client Windows.</p>
+        <div class="settings-grid">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Auto-Update Agent</h2>
+                <p class="card-desc">Versi rilis terbaru dari GitHub Releases untuk silent auto-update semua client Windows.</p>
+              </div>
             </div>
-            <div class="actions">
+            <div class="release-strip" style="margin-top:0">
+              <div class="release-meta">
+                <span>Rilis Aktif:</span>
+                <span id="releaseBadge" class="badge badge-off">Memeriksa...</span>
+                <span id="releaseInfo" class="muted small"></span>
+              </div>
+            </div>
+            <div class="settings-foot">
               <button id="btnCheckRelease" class="btn btn-sm" type="button">Cek Rilis Terbaru</button>
               <button id="btnTriggerUpdate" class="btn btn-primary btn-sm" type="button">Picu Update Semua Client</button>
             </div>
           </div>
-          <div class="release-strip" style="margin-top:0">
-            <div class="release-meta">
-              <span>Rilis Aktif:</span>
-              <span id="releaseBadge" class="badge badge-off">Memeriksa...</span>
-              <span id="releaseInfo" class="muted small"></span>
-            </div>
-          </div>
-        </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Jadwal Tarik Dapodik Otomatis</h2>
-              <p class="card-desc">Cloudflare Cron mengecek jadwal setiap jam. Client offline akan menarik otomatis begitu kembali online.</p>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Jadwal Tarik Dapodik Otomatis</h2>
+                <p class="card-desc">Cloudflare Cron mengecek jadwal setiap jam. Client offline menarik otomatis saat kembali online.</p>
+              </div>
             </div>
-          </div>
-          <div class="form-row">
-            <div class="field" style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:8px">
+            <div class="field" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
               <input id="dapSchedEnabled" type="checkbox" style="width:16px;height:16px;cursor:pointer">
               <label for="dapSchedEnabled" style="margin:0;cursor:pointer">Aktifkan Jadwal Otomatis</label>
             </div>
-            <div class="field">
+            <div class="field" style="margin-bottom:0">
               <label for="dapSchedHours">Jam Jadwal (WIB, pisah koma)</label>
               <input id="dapSchedHours" type="text" placeholder="07:00,14:00" autocomplete="off">
             </div>
-            <button id="btnSaveSched" class="btn btn-primary btn-sm" type="button">Simpan Jadwal</button>
+            <div class="settings-foot">
+              <span id="dapSchedInfo" class="result-line"></span>
+              <button id="btnSaveSched" class="btn btn-primary btn-sm" type="button">Simpan Jadwal</button>
+            </div>
           </div>
-          <div id="dapSchedInfo" class="result-line" style="margin-top:10px"></div>
         </div>
       </section>
     </main>

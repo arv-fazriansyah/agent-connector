@@ -174,7 +174,7 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
 .app.is-collapsed .side-head .brand-mark { display: none; }
 .app.is-collapsed .nav-item { justify-content: center; padding: 8px; }
 .app.is-collapsed .side-foot { justify-content: center; padding: 12px 8px; }
-.mobile-menu-btn { display: none; }
+.btn.mobile-menu-btn { display: none; }
 
 .side-head {
   height: 56px;
@@ -719,7 +719,7 @@ code {
 @media (max-width: 780px) {
   .sidebar { position: fixed; left: 0; transform: translateX(-100%); transition: transform 0.2s ease; }
   .app.is-mobile-open .sidebar { transform: translateX(0); }
-  .mobile-menu-btn { display: inline-flex; }
+  .btn.mobile-menu-btn { display: inline-flex; }
   .main { padding: 18px 16px 32px; }
   .cmd-trigger { min-width: 0; flex: 1; }
   .form-grid { grid-template-columns: 1fr; }
@@ -1684,8 +1684,8 @@ code {
 
   (async function boot() {
     try {
-      var me = await api('/admin/me', { method: 'GET' });
-      if (me && me.authenticated) showApp(me.username);
+      var me = await api('/admin/api/me', { method: 'GET' });
+      if (me && me.ok) showApp(me.username);
       else showLogin();
     } catch (e) {
       showLogin();

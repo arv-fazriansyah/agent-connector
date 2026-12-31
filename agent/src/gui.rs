@@ -128,14 +128,15 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     let menu = Menu::new();
 
     let (status_lbl, status_kind) = if initially_running {
-        (format!("Status: Menghubungkan... (v{CURRENT_VERSION})"), 1)
+        ("Status: Menghubungkan...", 1)
     } else {
-        (format!("Status: Berhenti (v{CURRENT_VERSION})"), 0)
+        ("Status: Berhenti", 0)
     };
     let toggle_lbl = if initially_running { "Stop" } else { "Start" };
 
-    // Urutan Tray: Status (dengan versi) -> Start/Stop -> Buka Agent Connector -> Keluar
-    let item_status = IconMenuItem::new(&status_lbl, true, make_status_menu_icon(status_kind), None);
+    // Urutan Tray: Status -> Versi -> Start/Stop -> Buka Agent Connector -> Keluar
+    let item_status = IconMenuItem::new(status_lbl, true, make_status_menu_icon(status_kind), None);
+    let item_version = MenuItem::new(format!("Versi: v{CURRENT_VERSION}"), false, None);
     let item_toggle = MenuItem::new(toggle_lbl, true, None);
     let item_open = MenuItem::new("Buka Agent Connector", true, None);
     let item_quit = MenuItem::new("Keluar", true, None);
@@ -145,6 +146,7 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     let id_quit = item_quit.id().clone();
 
     let _ = menu.append(&item_status);
+    let _ = menu.append(&item_version);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_toggle);
     let _ = menu.append(&item_open);
@@ -168,28 +170,28 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     })
 }
 
-/// Sinkronkan label & ikon status native (centang hijau / silang merah) + versi + Start/Stop di Tray.
+/// Sinkronkan label & ikon status native (centang hijau / silang merah) + Start/Stop di Tray.
 fn sync_tray_state(bundle: &TrayBundle, running: bool, ws_state: u8) {
     let (status_txt, kind, tip) = if !running {
         (
-            format!("Status: Berhenti (v{CURRENT_VERSION})"),
+            "Status: Berhenti",
             0,
             format!("Agent Connector v{CURRENT_VERSION} — Berhenti"),
         )
     } else {
         match ws_state {
             STATE_CONNECTED => (
-                format!("Status: Online (v{CURRENT_VERSION})"),
+                "Status: Online",
                 2,
                 format!("Agent Connector v{CURRENT_VERSION} — Online"),
             ),
             STATE_CONNECTING => (
-                format!("Status: Menghubungkan... (v{CURRENT_VERSION})"),
+                "Status: Menghubungkan...",
                 1,
                 format!("Agent Connector v{CURRENT_VERSION} — Menghubungkan..."),
             ),
             _ => (
-                format!("Status: Berhenti (v{CURRENT_VERSION})"),
+                "Status: Berhenti",
                 0,
                 format!("Agent Connector v{CURRENT_VERSION} — Berhenti"),
             ),
@@ -700,14 +702,19 @@ pub fn run_gui(
     };
 
     let title = window_title();
+    let mut vp = egui::ViewportBuilder::default()
+        .with_title(&title)
+        .with_inner_size([396.0, 248.0])
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_visible(!start_hidden)
+        .with_icon(Arc::new(icon_data));
+    // Saat --daemon (silent update / startup): mulai di luar layar agar nol kedipan jendela.
+    if start_hidden {
+        vp = vp.with_position([-32000.0, -32000.0]);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(&title)
-            .with_inner_size([396.0, 248.0])
-            .with_resizable(false)
-            .with_maximize_button(false)
-            .with_visible(!start_hidden)
-            .with_icon(Arc::new(icon_data)),
+        viewport: vp,
         ..Default::default()
     };
 

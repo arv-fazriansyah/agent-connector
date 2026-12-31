@@ -11,23 +11,23 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::menu::{Icon as MenuIcon, IconMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{TrayIcon, TrayIconBuilder};
 
 use crate::config::{self, Config};
 use crate::updater::CURRENT_VERSION;
 use crate::winmod;
 use crate::ws::{WsControl, STATE_CONNECTED, STATE_CONNECTING};
 
-const WINDOW_TITLE: &str = "Agent Connector";
+fn window_title() -> String {
+    format!("Agent Connector v{CURRENT_VERSION}")
+}
 const EMBEDDED_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 
 // Palet warna serasi dengan Admin Web (/admin)
-const COL_HEADER_BG: egui::Color32 = egui::Color32::from_rgb(15, 23, 42); // slate-900
-const COL_HEADER_SUB: egui::Color32 = egui::Color32::from_rgb(148, 163, 184); // slate-400
 const COL_BG: egui::Color32 = egui::Color32::from_rgb(241, 245, 249); // slate-100
 const COL_CARD: egui::Color32 = egui::Color32::from_rgb(255, 255, 255);
 const COL_BORDER: egui::Color32 = egui::Color32::from_rgb(226, 232, 240); // slate-200
@@ -61,13 +61,65 @@ fn load_app_icon_rgba() -> (Vec<u8>, u32, u32) {
     (rgba, 32, 32)
 }
 
+/// Buat ikon bitmap 16x16 RGBA untuk menu status Tray (tanpa emoji, 100% support Win32).
+fn make_status_menu_icon(kind: u8) -> Option<MenuIcon> {
+    // kind: 0 = Berhenti (silang merah), 1 = Menghubungkan (bulat kuning), 2 = Online (centang hijau)
+    let mut px = vec![0u8; 16 * 16 * 4];
+    let set = |buf: &mut [u8], x: i32, y: i32, c: [u8; 4]| {
+        if (0..16).contains(&x) && (0..16).contains(&y) {
+            let idx = ((y * 16 + x) * 4) as usize;
+            buf[idx..idx + 4].copy_from_slice(&c);
+        }
+    };
+    let thick = |buf: &mut [u8], x: i32, y: i32, c: [u8; 4]| {
+        set(buf, x, y, c);
+        set(buf, x + 1, y, c);
+        set(buf, x, y + 1, c);
+    };
+
+    match kind {
+        2 => {
+            // Centang hijau emerald (#059669)
+            let g = [5, 150, 105, 255];
+            let pts = [
+                (3, 8), (4, 9), (5, 10), (6, 11),
+                (7, 10), (8, 9), (9, 8), (10, 7), (11, 6), (12, 5), (13, 4),
+            ];
+            for (x, y) in pts {
+                thick(&mut px, x, y, g);
+            }
+        }
+        1 => {
+            // Titik bulat kuning amber (#d97706)
+            let a = [217, 119, 6, 255];
+            for y in 4..12 {
+                for x in 4..12 {
+                    let dx = x - 7;
+                    let dy = y - 7;
+                    if dx * dx + dy * dy <= 14 {
+                        set(&mut px, x, y, a);
+                    }
+                }
+            }
+        }
+        _ => {
+            // Silang merah (#dc2626)
+            let r = [220, 38, 38, 255];
+            for i in 3..13 {
+                thick(&mut px, i, i, r);
+                thick(&mut px, 15 - i, i, r);
+            }
+        }
+    }
+    MenuIcon::from_rgba(px, 16, 16).ok()
+}
+
 struct TrayBundle {
     tray: TrayIcon,
-    item_status: MenuItem,
+    item_status: IconMenuItem,
     item_toggle: MenuItem,
     id_open: MenuId,
     id_toggle: MenuId,
-    id_update: MenuId,
     id_quit: MenuId,
 }
 
@@ -75,33 +127,27 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     let icon = tray_icon::Icon::from_rgba(rgba.to_vec(), w, h).ok()?;
     let menu = Menu::new();
 
-    let status_lbl = if initially_running {
-        "Status: Menghubungkan..."
+    let (status_lbl, status_kind) = if initially_running {
+        ("Status: Menghubungkan...", 1)
     } else {
-        "Status: Berhenti"
+        ("Status: Berhenti", 0)
     };
-    let toggle_lbl = if initially_running {
-        "Hentikan Agent"
-    } else {
-        "Mulai Agent"
-    };
+    let toggle_lbl = if initially_running { "Stop" } else { "Start" };
 
-    let item_status = MenuItem::new(status_lbl, false, None);
+    // IconMenuItem native 16x16 RGBA (centang hijau / bulat kuning / silang merah), klik no-op.
+    let item_status = IconMenuItem::new(status_lbl, true, make_status_menu_icon(status_kind), None);
     let item_open = MenuItem::new("Buka Agent Connector", true, None);
     let item_toggle = MenuItem::new(toggle_lbl, true, None);
-    let item_update = MenuItem::new("Cek Update", true, None);
     let item_quit = MenuItem::new("Keluar", true, None);
 
     let id_open = item_open.id().clone();
     let id_toggle = item_toggle.id().clone();
-    let id_update = item_update.id().clone();
     let id_quit = item_quit.id().clone();
 
     let _ = menu.append(&item_status);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_open);
     let _ = menu.append(&item_toggle);
-    let _ = menu.append(&item_update);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
 
@@ -118,35 +164,34 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
         item_toggle,
         id_open,
         id_toggle,
-        id_update,
         id_quit,
     })
 }
 
-/// Sinkronkan label status & tombol Start/Stop di System Tray + tooltip.
+/// Sinkronkan label & ikon status native (centang hijau / silang merah) + Start/Stop di Tray.
 fn sync_tray_state(bundle: &TrayBundle, running: bool, ws_state: u8) {
-    let (status_txt, tip) = if !running {
-        ("Status: ○ Berhenti", format!("Agent Connector v{CURRENT_VERSION} — Berhenti"))
+    let (status_txt, kind, tip) = if !running {
+        ("Status: Berhenti", 0, format!("Agent Connector v{CURRENT_VERSION} — Berhenti"))
     } else {
         match ws_state {
-            STATE_CONNECTED => ("Status: ● Online", format!("Agent Connector v{CURRENT_VERSION} — Online")),
+            STATE_CONNECTED => ("Status: Online", 2, format!("Agent Connector v{CURRENT_VERSION} — Online")),
             STATE_CONNECTING => (
-                "Status: ◐ Menghubungkan...",
+                "Status: Menghubungkan...",
+                1,
                 format!("Agent Connector v{CURRENT_VERSION} — Menghubungkan..."),
             ),
-            _ => ("Status: ○ Berhenti", format!("Agent Connector v{CURRENT_VERSION} — Berhenti")),
+            _ => ("Status: Berhenti", 0, format!("Agent Connector v{CURRENT_VERSION} — Berhenti")),
         }
     };
     bundle.item_status.set_text(status_txt);
-    bundle
-        .item_toggle
-        .set_text(if running { "Hentikan Agent" } else { "Mulai Agent" });
+    bundle.item_status.set_icon(make_status_menu_icon(kind));
+    bundle.item_toggle.set_text(if running { "Stop" } else { "Start" });
     let _ = bundle.tray.set_tooltip(Some(tip));
 }
 
 fn restore_window(ctx: &egui::Context) {
     // Win32 langsung memunculkan jendela walau event loop egui sedang tidur.
-    winmod::show_window_by_title(WINDOW_TITLE);
+    winmod::show_window_by_title(&window_title());
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -156,11 +201,12 @@ fn restore_window(ctx: &egui::Context) {
 struct ConnectorApp {
     shared_cfg: Arc<Mutex<Option<Config>>>,
     ctl: WsControl,
-    update_status: Arc<Mutex<String>>,
+    _update_status: Arc<Mutex<String>>,
     quitting: Arc<AtomicBool>,
     worker_url_override: Option<String>,
 
-    // Form aktivasi
+    // Form aktivasi / ganti license
+    changing_license: bool,
     license_input: String,
     enroll_dapodik_input: String,
     activating: bool,
@@ -168,7 +214,7 @@ struct ConnectorApp {
 
     // Form Dapodik
     dapodik_input: String,
-    feedback: Option<(bool, String)>,
+    feedback: Option<(bool, String, Instant)>,
 }
 
 impl ConnectorApp {
@@ -189,9 +235,10 @@ impl ConnectorApp {
         Self {
             shared_cfg,
             ctl,
-            update_status,
+            _update_status: update_status,
             quitting,
             worker_url_override,
+            changing_license: false,
             license_input: String::new(),
             enroll_dapodik_input: String::new(),
             activating: false,
@@ -201,23 +248,25 @@ impl ConnectorApp {
         }
     }
 
+    fn set_feedback(&mut self, ok: bool, msg: impl Into<String>) {
+        self.feedback = Some((ok, msg.into(), Instant::now()));
+    }
+
     fn toggle_agent(&mut self) {
         if self.shared_cfg.lock().unwrap().is_none() {
-            self.feedback = Some((false, "Aktivasi lisensi terlebih dahulu.".to_string()));
+            self.set_feedback(false, "Aktivasi lisensi terlebih dahulu.");
             return;
         }
         if self.ctl.is_running() {
             self.ctl.stop();
             let _ = winmod::remove_autostart();
-            self.feedback = Some((true, "Agent dihentikan dan autostart dihapus.".to_string()));
+            self.set_feedback(true, "Agent dihentikan.");
         } else {
             self.ctl.start();
             let auto_res = winmod::autostart_cmdline().and_then(|cmd| winmod::set_autostart(&cmd));
             match auto_res {
-                Ok(()) => {
-                    self.feedback = Some((true, "Agent aktif di background + autostart terdaftar.".to_string()))
-                }
-                Err(e) => self.feedback = Some((true, format!("Agent aktif (autostart: {e})."))),
+                Ok(()) => self.set_feedback(true, "Agent aktif di background."),
+                Err(e) => self.set_feedback(true, format!("Agent aktif (autostart: {e}).")),
             }
         }
     }
@@ -225,7 +274,7 @@ impl ConnectorApp {
     fn start_activation(&mut self) {
         let input = self.license_input.trim().to_string();
         if input.is_empty() {
-            self.feedback = Some((false, "License / Enroll Code wajib diisi.".to_string()));
+            self.set_feedback(false, "License / Enroll Code wajib diisi.");
             return;
         }
         let dtok = self.enroll_dapodik_input.trim().to_string();
@@ -267,46 +316,58 @@ impl ConnectorApp {
                 match res {
                     Ok(cfg) => {
                         self.dapodik_input = cfg.dapodik_token.clone();
+                        let was_changing = self.changing_license;
+                        self.changing_license = false;
+                        *self.ctl.last_error.lock().unwrap() = String::new();
+                        *self.ctl.last_message.lock().unwrap() = String::new();
                         *self.shared_cfg.lock().unwrap() = Some(cfg);
-                        self.ctl.start();
+                        if was_changing && self.ctl.is_running() {
+                            self.ctl.reconnect();
+                        } else {
+                            self.ctl.start();
+                        }
                         let _ = winmod::autostart_cmdline().and_then(|cmd| winmod::set_autostart(&cmd));
-                        self.feedback = Some((true, "Aktivasi berhasil! Agent aktif di background.".to_string()));
+                        self.set_feedback(true, if was_changing { "License diperbarui!" } else { "Aktivasi berhasil!" });
                     }
                     Err(e) => {
-                        self.feedback = Some((false, format!("Aktivasi gagal: {e}")));
+                        self.set_feedback(false, format!("Aktivasi gagal: {e}"));
                     }
                 }
             }
         }
     }
 
-    fn render_activation(&mut self, ui: &mut egui::Ui) {
+    fn render_activation(&mut self, ui: &mut egui::Ui, can_cancel: bool) {
         card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("Aktivasi Perangkat").size(14.5).strong().color(COL_INK));
-            ui.add_space(2.0);
+            let full_w = ui.available_width();
+            ui.set_width(full_w);
+            let gap = ui.spacing().item_spacing.x;
+
+            let heading = if can_cancel { "Ganti License" } else { "Aktivasi Perangkat" };
+            ui.label(egui::RichText::new(heading).size(14.5).strong().color(COL_INK));
             ui.label(
                 egui::RichText::new("Masukkan License atau Enroll Code dari Admin Panel.")
                     .size(11.5)
                     .color(COL_MUTED),
             );
-            ui.add_space(12.0);
+            ui.add_space(10.0);
 
             ui.label(egui::RichText::new("License / Enroll Code").size(11.5).strong().color(COL_INK));
-            ui.add_space(3.0);
-            ui.add_sized(
-                [ui.available_width(), 30.0],
+            let text_w = (full_w - 16.0).max(120.0);
+            ui.add(
                 egui::TextEdit::singleline(&mut self.license_input)
+                    .desired_width(text_w)
+                    .min_size(egui::vec2(text_w, 30.0))
                     .hint_text("pc-001.<token> atau kode enroll")
                     .margin(egui::vec2(8.0, 6.0)),
             );
 
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             ui.label(egui::RichText::new("Token Dapodik (opsional)").size(11.5).strong().color(COL_INK));
-            ui.add_space(3.0);
-            ui.add_sized(
-                [ui.available_width(), 30.0],
+            ui.add(
                 egui::TextEdit::singleline(&mut self.enroll_dapodik_input)
+                    .desired_width(text_w)
+                    .min_size(egui::vec2(text_w, 30.0))
                     .hint_text("Opsional")
                     .margin(egui::vec2(8.0, 6.0)),
             );
@@ -314,14 +375,40 @@ impl ConnectorApp {
             ui.add_space(14.0);
             let btn_label = if self.activating {
                 "Memproses..."
+            } else if can_cancel {
+                "Simpan License"
             } else {
                 "Aktivasi & Jalankan"
             };
-            let btn = egui::Button::new(egui::RichText::new(btn_label).size(12.5).color(egui::Color32::WHITE).strong())
+            if can_cancel {
+                ui.horizontal(|ui| {
+                    let cancel_w = 88.0;
+                    let save_w = (full_w - cancel_w - gap).max(120.0);
+                    let btn = egui::Button::new(
+                        egui::RichText::new(btn_label).size(12.5).color(egui::Color32::WHITE).strong(),
+                    )
+                    .fill(COL_BRAND)
+                    .rounding(7.0);
+                    if ui.add_sized([save_w, 32.0], btn).clicked() && !self.activating {
+                        self.start_activation();
+                    }
+                    let cancel_btn = egui::Button::new(egui::RichText::new("Batal").size(12.5).color(COL_INK).strong())
+                        .fill(COL_BG)
+                        .stroke(egui::Stroke::new(1.0_f32, COL_BORDER))
+                        .rounding(7.0);
+                    if ui.add_sized([cancel_w, 32.0], cancel_btn).clicked() && !self.activating {
+                        self.changing_license = false;
+                    }
+                });
+            } else {
+                let btn = egui::Button::new(
+                    egui::RichText::new(btn_label).size(12.5).color(egui::Color32::WHITE).strong(),
+                )
                 .fill(COL_BRAND)
                 .rounding(7.0);
-            if ui.add_sized([ui.available_width(), 32.0], btn).clicked() && !self.activating {
-                self.start_activation();
+                if ui.add_sized([full_w, 32.0], btn).clicked() && !self.activating {
+                    self.start_activation();
+                }
             }
         });
     }
@@ -329,18 +416,37 @@ impl ConnectorApp {
     fn render_dashboard(&mut self, ui: &mut egui::Ui, cfg: &Config) {
         let ws_state = self.ctl.state.load(Ordering::Relaxed);
         let running = self.ctl.is_running();
-        let last_msg = self.ctl.last_message.lock().unwrap().clone();
         let last_err = self.ctl.last_error.lock().unwrap().clone();
-        let upd_status = self.update_status.lock().unwrap().clone();
 
         card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let full_w = ui.available_width();
+            ui.set_width(full_w);
+            let gap = ui.spacing().item_spacing.x;
 
             // Info ringkas
             egui::Grid::new("info_grid")
                 .num_columns(2)
                 .spacing([12.0, 6.0])
                 .show(ui, |ui| {
+                    ui.label(egui::RichText::new("Status").size(12.0).color(COL_MUTED));
+                    let (lbl, fg, bg) = if !running {
+                        ("○ Berhenti", COL_MUTED, COL_BG)
+                    } else {
+                        match ws_state {
+                            STATE_CONNECTED => ("● Online", COL_OK, COL_OK_BG),
+                            STATE_CONNECTING => ("◐ Menghubungkan...", COL_WARN, COL_WARN_BG),
+                            _ => ("○ Berhenti", COL_MUTED, COL_BG),
+                        }
+                    };
+                    egui::Frame::none()
+                        .fill(bg)
+                        .rounding(999.0)
+                        .inner_margin(egui::Margin::symmetric(8.0, 2.0))
+                        .show(ui, |ui| {
+                            ui.label(egui::RichText::new(lbl).size(11.0).strong().color(fg));
+                        });
+                    ui.end_row();
+
                     ui.label(egui::RichText::new("Client ID").size(12.0).color(COL_MUTED));
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(&cfg.client_id).size(12.0).monospace().strong().color(COL_INK));
@@ -349,20 +455,16 @@ impl ConnectorApp {
                             .clicked()
                         {
                             ui.output_mut(|o| o.copied_text = cfg.client_id.clone());
-                            self.feedback = Some((true, format!("Client ID '{}' disalin.", cfg.client_id)));
+                            self.set_feedback(true, format!("Client ID '{}' disalin.", cfg.client_id));
                         }
                         if ui
-                            .small_button(egui::RichText::new("Ganti License").size(10.5).color(COL_ERR))
+                            .small_button(egui::RichText::new("Ganti").size(10.5).color(COL_ERR))
+                            .on_hover_text("Ganti License / Enroll Code")
                             .clicked()
                         {
-                            self.ctl.stop();
-                            *self.ctl.last_error.lock().unwrap() = String::new();
-                            *self.ctl.last_message.lock().unwrap() = String::new();
-                            *self.shared_cfg.lock().unwrap() = None;
-                            config::clear_config();
+                            self.changing_license = true;
                             self.license_input.clear();
                             self.enroll_dapodik_input = self.dapodik_input.clone();
-                            self.feedback = Some((true, "Masukkan License atau Enroll Code baru.".to_string()));
                         }
                     });
                     ui.end_row();
@@ -374,40 +476,34 @@ impl ConnectorApp {
                         ui.label(egui::RichText::new("Token aktif").size(12.0).strong().color(COL_OK));
                     }
                     ui.end_row();
-
-                    ui.label(egui::RichText::new("Aktivitas").size(12.0).color(COL_MUTED));
-                    let preview = if !last_msg.is_empty() {
-                        last_msg
-                    } else if running && ws_state != STATE_CONNECTED && !last_err.is_empty() {
-                        last_err
-                    } else if !running {
-                        "Layanan dimatikan".to_string()
-                    } else {
-                        "Siap menerima notifikasi".to_string()
-                    };
-                    ui.add(egui::Label::new(egui::RichText::new(preview).size(11.5).color(COL_INK)).truncate());
-                    ui.end_row();
                 });
 
-            ui.add_space(10.0);
+            if running && ws_state != STATE_CONNECTED && !last_err.is_empty() {
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(egui::RichText::new(last_err).size(11.0).color(COL_ERR)).truncate());
+            }
+
+            ui.add_space(8.0);
             ui.separator();
-            ui.add_space(10.0);
+            ui.add_space(8.0);
 
             // Token Dapodik ringkas
             ui.label(egui::RichText::new("Token Dapodik").size(11.5).strong().color(COL_INK));
-            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let w = (ui.available_width() - 74.0).max(120.0);
-                ui.add_sized(
-                    [w, 28.0],
+                let save_w = 72.0;
+                // TextEdit menambahkan margin horizontal 2*8 = 16px di luar desired_width
+                let input_w = (full_w - save_w - gap - 16.0).max(100.0);
+                ui.add(
                     egui::TextEdit::singleline(&mut self.dapodik_input)
+                        .desired_width(input_w)
+                        .min_size(egui::vec2(input_w, 30.0))
                         .hint_text("Tempel token Dapodik...")
-                        .margin(egui::vec2(8.0, 5.0)),
+                        .margin(egui::vec2(8.0, 6.0)),
                 );
-                let save_btn = egui::Button::new(egui::RichText::new("Simpan").size(11.5).color(egui::Color32::WHITE).strong())
+                let save_btn = egui::Button::new(egui::RichText::new("Simpan").size(12.0).color(egui::Color32::WHITE).strong())
                     .fill(COL_BRAND)
                     .rounding(7.0);
-                if ui.add_sized([66.0, 28.0], save_btn).clicked() {
+                if ui.add_sized([save_w, 30.0], save_btn).clicked() {
                     let new_tok = self.dapodik_input.trim().to_string();
                     let save_res = {
                         let mut guard = self.shared_cfg.lock().unwrap();
@@ -422,61 +518,38 @@ impl ConnectorApp {
                         match res {
                             Ok(_) => {
                                 if new_tok.is_empty() {
-                                    self.feedback = Some((true, "Token Dapodik dihapus.".to_string()));
+                                    self.set_feedback(true, "Token Dapodik dihapus.");
                                 } else {
                                     self.ctl.reconnect();
-                                    self.feedback = Some((true, "Token Dapodik disimpan & sync dipicu.".to_string()));
+                                    self.set_feedback(true, "Token Dapodik disimpan & sync dipicu.");
                                 }
                             }
-                            Err(e) => self.feedback = Some((false, format!("Gagal simpan: {e}"))),
+                            Err(e) => self.set_feedback(false, format!("Gagal simpan: {e}")),
                         }
                     }
                 }
             });
 
-            ui.add_space(12.0);
-            ui.separator();
-            ui.add_space(12.0);
-
-            // Tombol kontrol utama
-            ui.horizontal(|ui| {
-                let left_w = (ui.available_width() - 8.0) * 0.55;
-                if running {
-                    let stop_btn = egui::Button::new(
-                        egui::RichText::new("Hentikan").size(12.5).color(COL_ERR).strong(),
-                    )
-                    .fill(COL_ERR_BG)
-                    .stroke(egui::Stroke::new(1.0_f32, COL_ERR))
-                    .rounding(7.0);
-                    if ui.add_sized([left_w, 32.0], stop_btn).clicked() {
-                        self.toggle_agent();
-                    }
-                } else {
-                    let start_btn = egui::Button::new(
-                        egui::RichText::new("Mulai").size(12.5).color(egui::Color32::WHITE).strong(),
-                    )
-                    .fill(COL_BRAND)
-                    .rounding(7.0);
-                    if ui.add_sized([left_w, 32.0], start_btn).clicked() {
-                        self.toggle_agent();
-                    }
+            ui.add_space(14.0);
+            if running {
+                let stop_btn = egui::Button::new(
+                    egui::RichText::new("Hentikan").size(12.5).color(COL_ERR).strong(),
+                )
+                .fill(COL_ERR_BG)
+                .stroke(egui::Stroke::new(1.0_f32, COL_ERR))
+                .rounding(7.0);
+                if ui.add_sized([full_w, 32.0], stop_btn).clicked() {
+                    self.toggle_agent();
                 }
-
-                ui.add_space(8.0);
-                let right_w = ui.available_width();
-                let upd_btn = egui::Button::new(egui::RichText::new("Cek Update").size(12.5).color(COL_INK).strong())
-                    .fill(COL_BG)
-                    .stroke(egui::Stroke::new(1.0_f32, COL_BORDER))
-                    .rounding(7.0);
-                if ui.add_sized([right_w, 32.0], upd_btn).clicked() {
-                    self.ctl.update_trigger.notify_one();
-                    self.feedback = Some((true, "Memeriksa versi terbaru...".to_string()));
+            } else {
+                let start_btn = egui::Button::new(
+                    egui::RichText::new("Mulai").size(12.5).color(egui::Color32::WHITE).strong(),
+                )
+                .fill(COL_BRAND)
+                .rounding(7.0);
+                if ui.add_sized([full_w, 32.0], start_btn).clicked() {
+                    self.toggle_agent();
                 }
-            });
-
-            if !upd_status.is_empty() {
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(upd_status).size(11.0).color(COL_MUTED));
             }
         });
     }
@@ -486,13 +559,10 @@ impl eframe::App for ConnectorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_activation();
 
-        let running = self.ctl.is_running();
-        let ws_state = self.ctl.state.load(Ordering::Relaxed);
-
         // Intersep tombol X: sembunyikan ke System Tray via Win32 SW_HIDE kecuali pilih Keluar.
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting.load(Ordering::Relaxed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if !winmod::hide_window_by_title(WINDOW_TITLE) {
+            if !winmod::hide_window_by_title(&window_title()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             }
         }
@@ -501,79 +571,56 @@ impl eframe::App for ConnectorApp {
 
         let cfg_snapshot = self.shared_cfg.lock().unwrap().clone();
 
-        // Top Dark Header Banner (ringkas)
-        egui::TopBottomPanel::top("header_banner")
-            .frame(
-                egui::Frame::none()
-                    .fill(COL_HEADER_BG)
-                    .inner_margin(egui::Margin::symmetric(16.0, 12.0)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Agent Connector").size(15.0).strong().color(egui::Color32::WHITE));
-                    ui.label(egui::RichText::new(format!("v{CURRENT_VERSION}")).size(10.5).color(COL_HEADER_SUB));
+        // Auto-hide tooltip notifikasi setelah 2.8 detik
+        if let Some((_, _, at)) = &self.feedback {
+            if at.elapsed() > Duration::from_millis(2800) {
+                self.feedback = None;
+            }
+        }
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (lbl, fg, bg) = if !running {
-                            ("○ Berhenti", COL_HEADER_SUB, egui::Color32::from_rgb(30, 41, 59))
-                        } else {
-                            match ws_state {
-                                STATE_CONNECTED => ("● Online", COL_OK, COL_OK_BG),
-                                STATE_CONNECTING => ("◐ Konek...", COL_WARN, COL_WARN_BG),
-                                _ => ("○ Berhenti", COL_HEADER_SUB, egui::Color32::from_rgb(30, 41, 59)),
-                            }
-                        };
-                        egui::Frame::none()
-                            .fill(bg)
-                            .rounding(999.0)
-                            .inner_margin(egui::Margin::symmetric(9.0, 3.0))
-                            .show(ui, |ui| {
-                                ui.label(egui::RichText::new(lbl).size(11.0).strong().color(fg));
-                            });
-                    });
-                });
-            });
-
-        // Footer bar ringkas
-        egui::TopBottomPanel::bottom("footer_bar")
-            .frame(
-                egui::Frame::none()
-                    .fill(COL_BG)
-                    .inner_margin(egui::Margin::symmetric(14.0, 7.0)),
-            )
-            .show(ctx, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("Tutup (X) untuk sembunyikan ke System Tray")
-                            .size(10.5)
-                            .color(COL_MUTED),
-                    );
-                });
-            });
-
-        // Body
+        // Body (margin simetris di keempat sisi)
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(COL_BG).inner_margin(egui::Margin::same(14.0)))
+            .frame(egui::Frame::none().fill(COL_BG).inner_margin(egui::Margin::same(12.0)))
             .show(ctx, |ui| {
-                if let Some(cfg) = cfg_snapshot.as_ref() {
+                if self.changing_license {
+                    self.render_activation(ui, cfg_snapshot.is_some());
+                } else if let Some(cfg) = cfg_snapshot.as_ref() {
                     self.render_dashboard(ui, cfg);
                 } else {
-                    self.render_activation(ui);
-                }
-
-                if let Some((ok, msg)) = &self.feedback {
-                    ui.add_space(8.0);
-                    let (fg, bg) = if *ok { (COL_OK, COL_OK_BG) } else { (COL_ERR, COL_ERR_BG) };
-                    egui::Frame::none()
-                        .fill(bg)
-                        .rounding(7.0)
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(egui::RichText::new(msg).size(11.5).strong().color(fg));
-                        });
+                    self.render_activation(ui, false);
                 }
             });
+
+        // Floating tooltip / toast overlay (tidak menggeser atau terpotong layout)
+        if let Some((ok, msg, _)) = &self.feedback {
+            let dot_col = if *ok {
+                egui::Color32::from_rgb(52, 211, 153) // emerald-400
+            } else {
+                egui::Color32::from_rgb(248, 113, 113) // red-400
+            };
+            egui::Area::new(egui::Id::new("floating_tooltip_toast"))
+                .order(egui::Order::Tooltip)
+                .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -14.0))
+                .interactable(false)
+                .show(ctx, |ui| {
+                    egui::Frame::none()
+                        .fill(egui::Color32::from_rgba_unmultiplied(15, 23, 42, 240))
+                        .rounding(999.0)
+                        .shadow(egui::epaint::Shadow {
+                            offset: egui::vec2(0.0, 4.0),
+                            blur: 12.0,
+                            spread: 0.0,
+                            color: egui::Color32::from_black_alpha(55),
+                        })
+                        .inner_margin(egui::Margin::symmetric(12.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new("●").size(9.0).color(dot_col));
+                                ui.label(egui::RichText::new(msg).size(11.5).color(egui::Color32::WHITE));
+                            });
+                        });
+                });
+        }
     }
 }
 
@@ -631,10 +678,11 @@ pub fn run_gui(
         height: h,
     };
 
+    let title = window_title();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(WINDOW_TITLE)
-            .with_inner_size([360.0, 350.0])
+            .with_title(&title)
+            .with_inner_size([396.0, 248.0])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_visible(!start_hidden)
@@ -643,7 +691,7 @@ pub fn run_gui(
     };
 
     eframe::run_native(
-        WINDOW_TITLE,
+        &title,
         options,
         Box::new(move |cc| {
             configure_fonts_and_visuals(&cc.egui_ctx);
@@ -667,10 +715,6 @@ pub fn run_gui(
                     if bg_exit.load(Ordering::Relaxed) {
                         bg_quit.store(true, Ordering::Relaxed);
                         bg_ctl.stop();
-                        restore_window(&bg_ctx);
-                        bg_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        bg_ctx.request_repaint();
-                        std::thread::sleep(Duration::from_millis(350));
                         std::process::exit(0);
                     }
 
@@ -705,34 +749,11 @@ pub fn run_gui(
                                     sync_tray_state(b, cur.0, cur.1);
                                     prev_sig = cur;
                                     bg_ctx.request_repaint();
-                                } else {
-                                    restore_window(&bg_ctx);
                                 }
-                            } else if ev.id == b.id_update {
-                                bg_ctl.update_trigger.notify_one();
-                                bg_ctx.request_repaint();
                             } else if ev.id == b.id_quit {
                                 bg_quit.store(true, Ordering::Relaxed);
                                 bg_ctl.stop();
-                                restore_window(&bg_ctx);
-                                bg_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                                bg_ctx.request_repaint();
-                                std::thread::sleep(Duration::from_millis(350));
                                 std::process::exit(0);
-                            }
-                        }
-
-                        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
-                            match ev {
-                                TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
-                                | TrayIconEvent::Click {
-                                    button: MouseButton::Left,
-                                    button_state: MouseButtonState::Up,
-                                    ..
-                                } => {
-                                    restore_window(&bg_ctx);
-                                }
-                                _ => {}
                             }
                         }
                     }

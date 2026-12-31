@@ -5,6 +5,9 @@ compatibility_date = "2026-12-01"
 [observability]
 enabled = true
 
+[vars]
+GITHUB_RELEASE_REPO = "arv-fazriansyah/agent-connector"
+
 [[durable_objects.bindings]]
 name = "CLIENTS"
 class_name = "ClientSession"

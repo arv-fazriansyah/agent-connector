@@ -439,19 +439,96 @@ export default {
     }
 
     // GET /agent/latest (publik: info versi terbaru installer untuk silent auto-update)
+    // Prioritas: env manual (AGENT_LATEST_*) -> otomatis baca GitHub Releases (cache 5 menit).
     if (request.method === 'GET' && url.pathname === '/agent/latest') {
       const version = (env.AGENT_LATEST_VERSION || '').trim();
       const downloadUrl = (env.AGENT_LATEST_URL || '').trim();
       const sha256 = (env.AGENT_LATEST_SHA256 || '').trim().toLowerCase();
-      if (!version || !downloadUrl || !/^[a-f0-9]{64}$/.test(sha256)) {
+      if (version && downloadUrl && /^[a-f0-9]{64}$/.test(sha256)) {
+        return new Response(
+          JSON.stringify({ ok: true, available: true, version, url: downloadUrl, sha256, source: 'env' }),
+          { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } },
+        );
+      }
+
+      const repo = (env.GITHUB_RELEASE_REPO || '').trim();
+      if (!repo) {
         return new Response(JSON.stringify({ ok: true, available: false }), {
           headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
         });
       }
-      return new Response(
-        JSON.stringify({ ok: true, available: true, version, url: downloadUrl, sha256 }),
-        { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } },
-      );
+
+      const cache = caches?.default;
+      const cacheKey = new Request(`https://cache.internal/agent-latest/${encodeURIComponent(repo)}`);
+      if (cache) {
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+      }
+
+      try {
+        const ghRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+          headers: {
+            'user-agent': 'agent-connector-worker',
+            'accept': 'application/vnd.github+json',
+          },
+        });
+        if (!ghRes.ok) {
+          return new Response(JSON.stringify({ ok: true, available: false }), {
+            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+          });
+        }
+        const rel = await ghRes.json();
+        const tag = String(rel.tag_name || '').trim().replace(/^v/i, '');
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const installer = assets.find((a) => /^AgentConnector-Setup-.*\.exe$/i.test(a.name || ''));
+        const sums = assets.find((a) => /^SHA256SUMS\.txt$/i.test(a.name || ''));
+        if (!tag || !installer?.browser_download_url || !sums?.browser_download_url) {
+          return new Response(JSON.stringify({ ok: true, available: false }), {
+            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+          });
+        }
+        const sumsRes = await fetch(sums.browser_download_url, {
+          headers: { 'user-agent': 'agent-connector-worker' },
+        });
+        if (!sumsRes.ok) {
+          return new Response(JSON.stringify({ ok: true, available: false }), {
+            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+          });
+        }
+        const sumsText = await sumsRes.text();
+        let foundSha = '';
+        for (const line of sumsText.split(/\r?\n/)) {
+          const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+          if (m && m[2].trim().toLowerCase() === String(installer.name).toLowerCase()) {
+            foundSha = m[1].toLowerCase();
+            break;
+          }
+        }
+        if (!foundSha) {
+          return new Response(JSON.stringify({ ok: true, available: false }), {
+            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+          });
+        }
+        const payload = JSON.stringify({
+          ok: true,
+          available: true,
+          version: tag,
+          url: installer.browser_download_url,
+          sha256: foundSha,
+          source: 'github',
+        });
+        const resp = new Response(payload, {
+          headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' },
+        });
+        if (cache) {
+          ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+        }
+        return resp;
+      } catch {
+        return new Response(JSON.stringify({ ok: true, available: false }), {
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        });
+      }
     }
 
     // GET /admin (GUI)

@@ -459,68 +459,60 @@ export default {
       }
 
       const cache = caches?.default;
-      const cacheKey = new Request(`https://cache.internal/agent-latest/${encodeURIComponent(repo)}`);
+      const cacheKey = new Request(`${url.origin}/__cache/agent-latest/${encodeURIComponent(repo)}`);
       if (cache) {
-        const cached = await cache.match(cacheKey);
-        if (cached) return cached;
+        try {
+          const cached = await cache.match(cacheKey);
+          if (cached) return cached;
+        } catch {}
       }
 
       try {
-        const ghRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-          headers: {
-            'user-agent': 'agent-connector-worker',
-            'accept': 'application/vnd.github+json',
-          },
+        // Pakai redirect github.com/<repo>/releases/latest (tanpa batas rate-limit api.github.com)
+        const latestRes = await fetch(`https://github.com/${repo}/releases/latest`, {
+          redirect: 'manual',
+          headers: { 'user-agent': 'agent-connector-worker' },
         });
-        if (!ghRes.ok) {
+        const loc = latestRes.headers.get('location') || '';
+        const tagMatch = loc.match(/\/releases\/tag\/([^/?#]+)/i);
+        if (!tagMatch) {
           return new Response(JSON.stringify({ ok: true, available: false }), {
             headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
           });
         }
-        const rel = await ghRes.json();
-        const tag = String(rel.tag_name || '').trim().replace(/^v/i, '');
-        const assets = Array.isArray(rel.assets) ? rel.assets : [];
-        const installer = assets.find((a) => /^AgentConnector-Setup-.*\.exe$/i.test(a.name || ''));
-        if (!tag || !installer?.browser_download_url) {
+        const rawTag = decodeURIComponent(tagMatch[1]);
+        const versionTag = rawTag.replace(/^v/i, '');
+        const sumsUrl = `https://github.com/${repo}/releases/download/${encodeURIComponent(rawTag)}/SHA256SUMS.txt`;
+        const sumsRes = await fetch(sumsUrl, {
+          headers: { 'user-agent': 'agent-connector-worker' },
+        });
+        if (!sumsRes.ok) {
           return new Response(JSON.stringify({ ok: true, available: false }), {
             headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
           });
         }
-        // Prioritas 1: ambil digest sha256 resmi langsung dari metadata asset GitHub.
+        const sumsText = (await sumsRes.text()).replace(/^\uFEFF/, '');
         let foundSha = '';
-        const digestMatch = String(installer.digest || '').trim().match(/^sha256:([a-fA-F0-9]{64})$/i);
-        if (digestMatch) {
-          foundSha = digestMatch[1].toLowerCase();
-        }
-        // Fallback: baca SHA256SUMS.txt bila digest tidak ada.
-        if (!foundSha) {
-          const sums = assets.find((a) => /^SHA256SUMS\.txt$/i.test(a.name || ''));
-          if (sums?.browser_download_url) {
-            const sumsRes = await fetch(sums.browser_download_url, {
-              headers: { 'user-agent': 'agent-connector-worker' },
-            });
-            if (sumsRes.ok) {
-              const sumsText = await sumsRes.text();
-              for (const line of sumsText.split(/\r?\n/)) {
-                const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
-                if (m && m[2].trim().toLowerCase() === String(installer.name).toLowerCase()) {
-                  foundSha = m[1].toLowerCase();
-                  break;
-                }
-              }
-            }
+        let installerName = '';
+        for (const line of sumsText.split(/\r?\n/)) {
+          const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+          if (m && /^AgentConnector-Setup-.*\.exe$/i.test(m[2].trim())) {
+            foundSha = m[1].toLowerCase();
+            installerName = m[2].trim();
+            break;
           }
         }
-        if (!foundSha) {
+        if (!foundSha || !installerName) {
           return new Response(JSON.stringify({ ok: true, available: false }), {
             headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
           });
         }
+        const installerUrl = `https://github.com/${repo}/releases/download/${encodeURIComponent(rawTag)}/${encodeURIComponent(installerName)}`;
         const payload = JSON.stringify({
           ok: true,
           available: true,
-          version: tag,
-          url: installer.browser_download_url,
+          version: versionTag,
+          url: installerUrl,
           sha256: foundSha,
           source: 'github',
         });
@@ -528,7 +520,7 @@ export default {
           headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' },
         });
         if (cache) {
-          ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+          ctx.waitUntil(cache.put(cacheKey, resp.clone()).catch(() => {}));
         }
         return resp;
       } catch {

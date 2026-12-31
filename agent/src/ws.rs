@@ -140,12 +140,12 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
         }
     }
 
-    // Sync Dapodik sekali saat connect/reconnect di background (HTTP upload ke D1, tidak blokir toast)
+    // Sync Dapodik sekali saat connect/reconnect di background (SHA-256 diff: 0 upload jika data sama)
     if !c.dapodik_base_url.trim().is_empty() && !c.dapodik_token.trim().is_empty() {
-        spawn_dapodik_sync(c.clone(), "connect".to_string());
+        spawn_dapodik_sync(c.clone(), "connect".to_string(), false);
     }
 
-    // Poller untuk deteksi stop + keep-alive Ping tiap 60 detik.
+    // Poller untuk deteksi stop, keep-alive Ping tiap 60 detik, dan auto-cek Dapodik lokal tiap 30 menit.
     let mut poll = tokio::time::interval(Duration::from_millis(500));
     let mut ticks = 0u32;
     loop {
@@ -166,9 +166,10 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
                                         .and_then(|t| t.as_str())
                                         .unwrap_or("manual")
                                         .to_string();
-                                    log("dapodik", &format!("perintah dapodik_pull diterima (trigger={trigger})"));
+                                    let force = trigger == "manual";
+                                    log("dapodik", &format!("perintah dapodik_pull diterima (trigger={trigger}, force={force})"));
                                     if let Some(latest_cfg) = cfg.lock().unwrap().clone() {
-                                        spawn_dapodik_sync(latest_cfg, trigger);
+                                        spawn_dapodik_sync(latest_cfg, trigger, force);
                                     }
                                     continue;
                                 }
@@ -217,6 +218,14 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
                 if ticks % 120 == 0 {
                     write.send(Message::Ping(vec![].into())).await.map_err(|e| format!("ping gagal: {e}"))?;
                 }
+                // Auto-cek Dapodik lokal tiap 30 menit (3600 * 500ms) dengan SHA-256 diff
+                if ticks > 0 && ticks % 3600 == 0 {
+                    if let Some(latest_cfg) = cfg.lock().unwrap().clone() {
+                        if !latest_cfg.dapodik_base_url.trim().is_empty() && !latest_cfg.dapodik_token.trim().is_empty() {
+                            spawn_dapodik_sync(latest_cfg, "auto".to_string(), false);
+                        }
+                    }
+                }
                 // Stop diminta dari menu/daemon: keluar dengan rapi.
                 if !ctl.is_running() {
                     return Ok(());
@@ -226,14 +235,14 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
     }
 }
 
-fn spawn_dapodik_sync(cfg: Config, trigger: String) {
+fn spawn_dapodik_sync(cfg: Config, trigger: String, force: bool) {
     static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
     if IN_FLIGHT.swap(true, Ordering::SeqCst) {
         log("dapodik", "sync masih berjalan, permintaan duplikat dilewati");
         return;
     }
     tokio::task::spawn_blocking(move || {
-        match crate::dapodik::sync_all_to_server(&cfg, &trigger) {
+        match crate::dapodik::sync_all_to_server(&cfg, &trigger, force) {
             Ok(info) => log("dapodik", &format!("sync selesai ({info})")),
             Err(e) => log("dapodik", &format!("sync gagal: {e}")),
         }
@@ -289,7 +298,12 @@ pub async fn supervise(cfg: Arc<Mutex<Option<Config>>>, ctl: WsControl) {
                 }
                 *ctl.last_error.lock().unwrap() = err.clone();
                 log("ws", &format!("error: {err}"));
-                let delay = backoff_delay(attempt);
+                // Hemat kuota Worker: jika ditolak 401/403 (revoked / device mismatch), jeda 5 menit.
+                let delay = if err.contains("(403)") || err.contains("(401)") {
+                    Duration::from_secs(300)
+                } else {
+                    backoff_delay(attempt)
+                };
                 log("ws", &format!("reconnect dalam {delay:?}"));
                 tokio::select! {
                     _ = sleep(delay) => {}

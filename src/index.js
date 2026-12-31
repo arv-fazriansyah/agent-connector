@@ -12,14 +12,11 @@ import {
 } from './admin-auth.js';
 import {
   VALID_ENDPOINTS,
-  currentWibSlot,
   saveEndpointToD1,
   recordSyncLog,
-  getSchedule,
-  saveSchedule,
-  markScheduleSlot,
   deleteClientFromD1,
   getClientDapodikStatus,
+  getDapodikVersionTag,
   getSchoolBundleByNpsn,
   getDapodikSummary,
   queryDapodikResource,
@@ -60,6 +57,15 @@ export class ClientSession {
   async fetch(request) {
     const url = new URL(request.url);
     const headers = request.headers;
+
+    // Internal Admin Realtime WebSocket (Hibernation API di __registry__ DO)
+    if (url.pathname === '/internal/admin-ws' && headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.state.acceptWebSocket(server);
+      server.serializeAttachment({ role: 'admin' });
+      return new Response(null, { status: 101, webSocket: client });
+    }
 
     // Internal API calls (from Worker entry point)
     if (url.pathname.startsWith('/internal/')) {
@@ -395,11 +401,25 @@ export class ClientSession {
       revoked INTEGER NOT NULL DEFAULT 0,
       last_seen_at INTEGER,
       note TEXT NOT NULL DEFAULT '',
-      agent_version TEXT NOT NULL DEFAULT ''
+      agent_version TEXT NOT NULL DEFAULT '',
+      online INTEGER NOT NULL DEFAULT 0,
+      device_id TEXT NOT NULL DEFAULT ''
     )`);
-    try {
-      sql.exec("ALTER TABLE clients ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''");
-    } catch {}
+    try { sql.exec("ALTER TABLE clients ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''"); } catch {}
+    try { sql.exec("ALTER TABLE clients ADD COLUMN online INTEGER NOT NULL DEFAULT 0"); } catch {}
+    try { sql.exec("ALTER TABLE clients ADD COLUMN device_id TEXT NOT NULL DEFAULT ''"); } catch {}
+  }
+
+  broadcastAdmin(eventType) {
+    const msg = JSON.stringify({ type: eventType, ts: Date.now() });
+    for (const ws of this.state.getWebSockets()) {
+      try {
+        const att = ws.deserializeAttachment();
+        if (att && att.role === 'admin') {
+          ws.send(msg);
+        }
+      } catch {}
+    }
   }
 
   async handleRegistry(request, url) {
@@ -413,33 +433,64 @@ export class ClientSession {
       if (!clientId) return new Response(JSON.stringify({ error: 'invalid_client_id' }), { status: 400, headers: { 'content-type': 'application/json' } });
       const source = typeof body.source === 'string' ? body.source : 'unknown';
       const agentVersion = typeof body.agent_version === 'string' ? body.agent_version.trim().slice(0, 32) : '';
+      const hasOnline = typeof body.online === 'boolean';
+      const onlineVal = body.online ? 1 : 0;
+      const hasDevice = typeof body.device_id === 'string';
+      const deviceVal = hasDevice ? body.device_id.trim().slice(0, 64) : '';
       const now = Date.now();
       const lastSeen = typeof body.last_seen_at === 'number' ? body.last_seen_at : (body.touch_last_seen ? now : null);
-      const existing = sql.exec('SELECT client_id, created_at, note, agent_version FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
+      const existing = sql.exec('SELECT client_id, created_at, note, agent_version, online, device_id FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
       if (!existing || existing.length === 0) {
         sql.exec(
-          'INSERT INTO clients (client_id, created_at, source, revoked, last_seen_at, note, agent_version) VALUES (?, ?, ?, 0, ?, ?, ?)',
-          clientId, now, source, lastSeen, '', agentVersion,
+          'INSERT INTO clients (client_id, created_at, source, revoked, last_seen_at, note, agent_version, online, device_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)',
+          clientId, now, source, lastSeen, '', agentVersion, hasOnline ? onlineVal : 0, deviceVal,
         );
       } else {
         const nextVer = agentVersion || existing[0].agent_version || '';
+        const nextOnline = hasOnline ? onlineVal : (existing[0].online ? 1 : 0);
+        const nextDevice = hasDevice ? (deviceVal || existing[0].device_id || '') : (existing[0].device_id || '');
         if (lastSeen !== null) {
-          sql.exec('UPDATE clients SET source = ?, last_seen_at = ?, agent_version = ? WHERE client_id = ?', source, lastSeen, nextVer, clientId);
+          sql.exec('UPDATE clients SET source = ?, last_seen_at = ?, agent_version = ?, online = ?, device_id = ? WHERE client_id = ?', source, lastSeen, nextVer, nextOnline, nextDevice, clientId);
         } else {
-          sql.exec('UPDATE clients SET source = ?, agent_version = ? WHERE client_id = ?', source, nextVer, clientId);
+          sql.exec('UPDATE clients SET source = ?, agent_version = ?, online = ?, device_id = ? WHERE client_id = ?', source, nextVer, nextOnline, nextDevice, clientId);
         }
       }
+      this.broadcastAdmin('clients_changed');
       return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
     }
 
+    if (request.method === 'POST' && url.pathname === '/internal/registry/set_presence') {
+      let body; try { body = await request.json(); } catch { body = {}; }
+      const clientId = typeof body.client_id === 'string' ? body.client_id : '';
+      if (!clientId) return jsonResponse({ error: 'invalid_client_id' }, 400);
+      const hasOnline = typeof body.online === 'boolean';
+      const hasDevice = typeof body.device_id === 'string';
+      if (hasOnline && hasDevice) {
+        sql.exec('UPDATE clients SET online = ?, device_id = ? WHERE client_id = ?', body.online ? 1 : 0, body.device_id, clientId);
+      } else if (hasOnline) {
+        sql.exec('UPDATE clients SET online = ? WHERE client_id = ?', body.online ? 1 : 0, clientId);
+      } else if (hasDevice) {
+        sql.exec('UPDATE clients SET device_id = ? WHERE client_id = ?', body.device_id, clientId);
+      }
+      this.broadcastAdmin('clients_changed');
+      return jsonResponse({ ok: true });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/internal/registry/notify') {
+      let body; try { body = await request.json(); } catch { body = {}; }
+      const evType = typeof body.type === 'string' ? body.type : 'clients_changed';
+      this.broadcastAdmin(evType);
+      return jsonResponse({ ok: true });
+    }
+
     if (request.method === 'GET' && url.pathname === '/internal/registry/list') {
-      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note, agent_version FROM clients ORDER BY created_at DESC').toArray();
+      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note, agent_version, online, device_id FROM clients ORDER BY created_at DESC').toArray();
       return new Response(JSON.stringify({ ok: true, clients: rows || [] }), { headers: { 'content-type': 'application/json' } });
     }
 
     if (request.method === 'GET' && url.pathname === '/internal/registry/get') {
       const clientId = url.searchParams.get('client_id') || '';
-      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note, agent_version FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
+      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note, agent_version, online, device_id FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
       const client = rows && rows[0] ? rows[0] : null;
       return new Response(JSON.stringify({ ok: true, client }), { headers: { 'content-type': 'application/json' } });
     }
@@ -448,6 +499,7 @@ export class ClientSession {
       let body; try { body = await request.json(); } catch { body = {}; }
       const clientId = typeof body.client_id === 'string' ? body.client_id : '';
       sql.exec('DELETE FROM clients WHERE client_id = ?', clientId);
+      this.broadcastAdmin('clients_changed');
       return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
     }
 
@@ -463,7 +515,8 @@ export class ClientSession {
       let body; try { body = await request.json(); } catch { body = {}; }
       const clientId = typeof body.client_id === 'string' ? body.client_id : '';
       const revoked = body.revoked ? 1 : 0;
-      sql.exec('UPDATE clients SET revoked = ? WHERE client_id = ?', revoked, clientId);
+      sql.exec('UPDATE clients SET revoked = ?, online = CASE WHEN ? = 1 THEN 0 ELSE online END WHERE client_id = ?', revoked, revoked, clientId);
+      this.broadcastAdmin('clients_changed');
       return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
     }
 
@@ -499,10 +552,20 @@ export class ClientSession {
   }
 
   async webSocketClose(ws, code, reason, wasClean) {
-    // Tidak perlu cleanup manual - getWebSockets() otomatis mengelola
     const attachment = ws.deserializeAttachment();
-    if (attachment?.clientId) {
-      console.log(`[DO] client ${attachment.clientId} disconnected`);
+    if (attachment?.clientId && this.env?.CLIENTS) {
+      const remaining = this.state.getWebSockets().filter((s) => s !== ws).length;
+      if (remaining === 0) {
+        try {
+          await this.env.CLIENTS.getByName('__registry__').fetch(
+            new Request('https://internal.local/internal/registry/set_presence', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ client_id: attachment.clientId, online: false }),
+            }),
+          );
+        } catch {}
+      }
     }
   }
 
@@ -534,7 +597,7 @@ export default {
     };
 
     const registryStub = () => env.CLIENTS.getByName('__registry__');
-    const registryUpsert = async (clientId, source, touchLastSeen=false, agentVersion='') => {
+    const registryUpsert = async (clientId, source, touchLastSeen=false, agentVersion='', extra={}) => {
       try {
         await registryStub().fetch(new Request(new URL('/internal/registry/upsert', url.origin), {
           method: 'POST', headers: { 'content-type': 'application/json' },
@@ -544,6 +607,7 @@ export default {
             touch_last_seen: touchLastSeen,
             last_seen_at: touchLastSeen ? Date.now() : undefined,
             agent_version: agentVersion || undefined,
+            ...extra,
           }),
         }));
       } catch {}
@@ -717,6 +781,13 @@ export default {
       return jsonResponse({ ok: true }, 200, {
         'set-cookie': sessionCookie('', 0),
       });
+    }
+
+    // GET /admin/ws: Realtime WebSocket untuk Admin Panel (Hibernation API, 0 polling)
+    if (url.pathname === '/admin/ws' && headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const session = await getAdminSession();
+      if (!session) return new Response('Unauthorized', { status: 401 });
+      return registryStub().fetch(new Request(new URL('/internal/admin-ws', url.origin), request));
     }
 
     // GET /admin/api/me: cek sesi login aktif (cookie atau Bearer WEBHOOK_TOKEN)
@@ -938,41 +1009,16 @@ export default {
         return jsonResponse({ ok: true, ...summary });
       }
 
-      // GET / POST /admin/api/dapodik/schedule
-      if (url.pathname === '/admin/api/dapodik/schedule') {
-        if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
-        if (request.method === 'GET') {
-          const schedule = await getSchedule(env.DAPODIK_DB);
-          return jsonResponse({ ok: true, schedule });
-        }
-        if (request.method === 'POST') {
-          let body = {};
-          try { body = await request.json(); } catch { return jsonResponse({ error: 'invalid_json' }, 400); }
-          try {
-            const schedule = await saveSchedule(env.DAPODIK_DB, {
-              enabled: !!body.enabled,
-              hoursWib: typeof body.hours_wib === 'string' ? body.hours_wib : '',
-            });
-            return jsonResponse({ ok: true, schedule });
-          } catch (e) {
-            return jsonResponse({ error: 'invalid_schedule', detail: String(e?.message || e) }, 400);
-          }
-        }
-      }
-
-      // GET /admin/api/clients
+      // GET /admin/api/clients (1 panggilan DO tunggal — bebas N+1 fan-out!)
       if (request.method === 'GET' && url.pathname === '/admin/api/clients') {
         const r = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
         const j = await r.json();
-        const clients = [];
-        for (const c of (j.clients || [])) {
-          let online = false, revoked = !!c.revoked, device_id = '';
-          try {
-            const st = await env.CLIENTS.getByName(c.client_id).fetch(new Request(new URL('/internal/status', url.origin)));
-            if (st.ok) { const sj = await st.json(); online = !!sj.online; revoked = !!sj.revoked; device_id = sj.device_id || ''; }
-          } catch {}
-          clients.push({ ...c, revoked, online, device_id });
-        }
+        const clients = (j.clients || []).map((c) => ({
+          ...c,
+          revoked: !!c.revoked,
+          online: !!c.online && !c.revoked,
+          device_id: c.device_id || '',
+        }));
         return new Response(JSON.stringify({ ok: true, clients }), { headers: { 'content-type': 'application/json' } });
       }
 
@@ -1042,6 +1088,12 @@ export default {
             method: 'POST',
           }));
           const j = await res.json();
+          try {
+            await registryStub().fetch(new Request(new URL('/internal/registry/set_presence', url.origin), {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ client_id: clientId, online: false, device_id: '' }),
+            }));
+          } catch {}
           return new Response(JSON.stringify({ ...j, client_id: clientId }), { status: res.status, headers: { 'content-type': 'application/json' } });
         }
 
@@ -1134,6 +1186,12 @@ export default {
           counts: body.counts && typeof body.counts === 'object' ? body.counts : {},
           errors: Array.isArray(body.errors) ? body.errors : [],
         });
+        try {
+          await registryStub().fetch(new Request(new URL('/internal/registry/notify', url.origin), {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ type: 'dapodik_changed' }),
+          }));
+        } catch {}
         return jsonResponse({ ok: true, logged: true, client_id: clientId });
       }
 
@@ -1145,35 +1203,85 @@ export default {
       return jsonResponse({ ok: true, client_id: clientId, endpoint, count: res.count });
     }
 
-    // GET /api/dapodik/:resource (Bearer WEBHOOK_TOKEN atau Admin session — siap integrasi absensi/rapor)
+    // GET /api/dapodik/:resource (Bearer WEBHOOK_TOKEN atau Admin session + ETag 304 + Versioned Edge Cache)
     if (request.method === 'GET' && url.pathname.startsWith('/api/dapodik/')) {
       const authed = hasWebhookBearer() || !!(await getAdminSession());
       if (!authed) return jsonResponse({ error: 'unauthorized' }, 401);
       if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
       const resource = url.pathname.slice('/api/dapodik/'.length).replace(/\/+$/, '');
-      if (resource === 'summary') {
-        const summary = await getDapodikSummary(env.DAPODIK_DB);
-        return jsonResponse({ ok: true, ...summary });
-      }
+      const clientIdParam = (url.searchParams.get('client_id') || '').trim();
       const npsnParam = (url.searchParams.get('npsn') || '').trim();
       const includeRaw = url.searchParams.get('include_raw') === '1';
-      if (resource === 'sekolah' && npsnParam) {
+
+      // Cek 1 baris versi terbaru (ETag / 304 / Edge Cache berversi -> 0 full D1 read jika tidak berubah)
+      const verTag = await getDapodikVersionTag(env.DAPODIK_DB, { clientId: clientIdParam, npsn: npsnParam });
+      const etag = verTag ? `W/"d1-${verTag}-${resource}"` : '';
+      if (etag && headers.get('if-none-match') === etag) {
+        return new Response(null, {
+          status: 304,
+          headers: { etag, 'cache-control': 'private, max-age=300' },
+        });
+      }
+
+      const cache = caches?.default;
+      const cacheKey = verTag
+        ? new Request(`${url.origin}/__cache/dapodik/${verTag}${url.pathname}${url.search}`)
+        : null;
+      if (cache && cacheKey) {
+        try {
+          const hit = await cache.match(cacheKey);
+          if (hit) {
+            return new Response(hit.body, {
+              status: 200,
+              headers: {
+                'content-type': 'application/json',
+                etag,
+                'cache-control': 'private, max-age=300',
+                'x-cache': 'HIT',
+              },
+            });
+          }
+        } catch {}
+      }
+
+      let payloadObj = null;
+      if (resource === 'summary') {
+        const summary = await getDapodikSummary(env.DAPODIK_DB);
+        payloadObj = { ok: true, ...summary };
+      } else if (resource === 'sekolah' && npsnParam) {
         const bundle = await getSchoolBundleByNpsn(env.DAPODIK_DB, npsnParam, includeRaw);
         if (!bundle) return jsonResponse({ ok: false, error: 'sekolah_not_found', npsn: npsnParam }, 404);
-        return jsonResponse(bundle);
+        payloadObj = bundle;
+      } else {
+        const data = await queryDapodikResource(env.DAPODIK_DB, resource, {
+          clientId: clientIdParam,
+          npsn: npsnParam,
+          rombelId: url.searchParams.get('rombel_id') || '',
+          nisn: url.searchParams.get('nisn') || '',
+          q: url.searchParams.get('q') || '',
+          limit: url.searchParams.get('limit') || '100',
+          offset: url.searchParams.get('offset') || '0',
+          includeRaw: includeRaw ? '1' : '0',
+        });
+        if (!data) return jsonResponse({ error: 'not_found' }, 404);
+        payloadObj = data;
       }
-      const data = await queryDapodikResource(env.DAPODIK_DB, resource, {
-        clientId: url.searchParams.get('client_id') || '',
-        npsn: npsnParam,
-        rombelId: url.searchParams.get('rombel_id') || '',
-        nisn: url.searchParams.get('nisn') || '',
-        q: url.searchParams.get('q') || '',
-        limit: url.searchParams.get('limit') || '100',
-        offset: url.searchParams.get('offset') || '0',
-        includeRaw: includeRaw ? '1' : '0',
-      });
-      if (!data) return jsonResponse({ error: 'not_found' }, 404);
-      return jsonResponse(data);
+
+      const bodyStr = JSON.stringify(payloadObj);
+      const respHeaders = {
+        'content-type': 'application/json',
+        'cache-control': verTag ? 'private, max-age=300' : 'no-store',
+        'x-cache': 'MISS',
+      };
+      if (etag) respHeaders.etag = etag;
+      if (cache && cacheKey) {
+        ctx.waitUntil(
+          cache
+            .put(cacheKey, new Response(bodyStr, { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=1800' } }))
+            .catch(() => {}),
+        );
+      }
+      return new Response(bodyStr, { status: 200, headers: respHeaders });
     }
 
     // POST /enroll: tukar enroll_code -> client_token (untuk provisioning agent)
@@ -1263,7 +1371,10 @@ export default {
         }
       }
 
-      await registryUpsert(clientId, 'ws', true, agentVersion);
+      await registryUpsert(clientId, 'ws', true, agentVersion, {
+        online: true,
+        device_id: reqDeviceId,
+      });
 
       // Proxy upgrade request ke DO
       return stub.fetch(request);
@@ -1373,34 +1484,6 @@ export default {
       status: 404,
       headers: { 'content-type': 'application/json' },
     });
-  },
-
-  async scheduled(event, env, ctx) {
-    if (!env.DAPODIK_DB) return;
-    const schedule = await getSchedule(env.DAPODIK_DB);
-    if (!schedule.enabled || schedule.hours.length === 0) return;
-
-    const { hhmm, dateSlot } = currentWibSlot(Date.now());
-    if (!schedule.hours.includes(hhmm) || schedule.last_run_slot === dateSlot) return;
-
-    await markScheduleSlot(env.DAPODIK_DB, dateSlot);
-    const origin = 'https://internal.local';
-    const regRes = await env.CLIENTS.getByName('__registry__').fetch(new Request(`${origin}/internal/registry/list`));
-    if (!regRes.ok) return;
-    const regJson = await regRes.json();
-    const clients = regJson.clients || [];
-    for (const c of clients) {
-      if (c.revoked) continue;
-      try {
-        await env.CLIENTS.getByName(c.client_id).fetch(
-          new Request(`${origin}/internal/dapodik-pull`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ trigger: 'schedule' }),
-          }),
-        );
-      } catch {}
-    }
   },
 
   normalizeClientId(raw) {

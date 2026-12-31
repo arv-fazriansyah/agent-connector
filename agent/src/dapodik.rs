@@ -1,7 +1,11 @@
 ﻿use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::config::Config;
+use crate::config::{app_data_dir, Config};
+use crate::updater::sha256_bytes;
 
 const ENDPOINTS: &[&str] = &[
     "getSekolah",
@@ -11,9 +15,37 @@ const ENDPOINTS: &[&str] = &[
     "getPengguna",
 ];
 
-/// Tarik semua endpoint Dapodik lokal satu per satu lalu upload ke Worker D1 via HTTP
-/// (`POST /agent/dapodik/upload`) agar aman untuk payload > 1 MB (tidak lewat frame WS).
-pub fn sync_all_to_server(cfg: &Config, trigger: &str) -> Result<String, String> {
+fn hashes_path() -> Option<PathBuf> {
+    app_data_dir().map(|d| d.join("dapodik_hashes.json"))
+}
+
+fn load_hashes() -> BTreeMap<String, String> {
+    let Some(p) = hashes_path() else { return BTreeMap::new(); };
+    let Ok(raw) = fs::read_to_string(p) else { return BTreeMap::new(); };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_hashes(map: &BTreeMap<String, String>) {
+    let Some(p) = hashes_path() else { return; };
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(map) {
+        let _ = fs::write(p, text);
+    }
+}
+
+/// Hitung hash SHA-256 stabil dari payload JSON endpoint Dapodik.
+pub fn payload_hash(val: &Value) -> String {
+    let serialized = serde_json::to_string(val).unwrap_or_default();
+    sha256_bytes(serialized.as_bytes())
+}
+
+/// Tarik semua endpoint Dapodik lokal satu per satu lalu upload ke Worker D1 via HTTP.
+/// - `force = false` (auto/connect): bandingkan SHA-256 lokal dulu; endpoint yang tidak
+///   berubah dilewati (0 request Worker & 0 write D1).
+/// - `force = true` (tombol manual "Tarik Data" di Admin): paksa upload ulang semua endpoint.
+pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<String, String> {
     let base = cfg.dapodik_base_url.trim().trim_end_matches('/');
     let dtok = cfg.dapodik_token.trim();
     let upload_url = format!("{}/agent/dapodik/upload", cfg.worker_url.trim().trim_end_matches('/'));
@@ -26,18 +58,27 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str) -> Result<String, String>
 
     if base.is_empty() || dtok.is_empty() {
         let err = "Token Dapodik belum diset di agent".to_string();
-        let _ = post_finish(&http, &upload_url, &cfg.client_token, &device_id, trigger, "error", &Map::new(), &[err.clone()]);
+        if force {
+            let _ = post_finish(&http, &upload_url, &cfg.client_token, &device_id, trigger, "error", &Map::new(), &[err.clone()]);
+        }
         return Err(err);
     }
 
+    let mut prev_hashes = load_hashes();
     let mut counts = Map::new();
     let mut errors: Vec<String> = Vec::new();
-    let mut ok_count = 0usize;
+    let mut uploaded = 0usize;
+    let mut skipped = 0usize;
 
     for ep in ENDPOINTS {
         let local_url = format!("{base}/{ep}");
         match fetch_one(&http, &local_url, dtok) {
             Ok(val) => {
+                let hash = payload_hash(&val);
+                if !force && prev_hashes.get(*ep).map(|s| s.as_str()) == Some(hash.as_str()) {
+                    skipped += 1;
+                    continue;
+                }
                 let body = serde_json::json!({
                     "endpoint": ep,
                     "data": val,
@@ -46,7 +87,8 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str) -> Result<String, String>
                     Ok(resp) => {
                         let cnt = resp.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                         counts.insert((*ep).to_string(), Value::from(cnt));
-                        ok_count += 1;
+                        prev_hashes.insert((*ep).to_string(), hash);
+                        uploaded += 1;
                     }
                     Err(e) => {
                         errors.push(format!("{ep} (upload): {e}"));
@@ -59,20 +101,32 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str) -> Result<String, String>
         }
     }
 
+    // Jika mode auto & tidak ada perubahan sama sekali (0 error), hemat 100% kuota Cloudflare.
+    if !force && uploaded == 0 && errors.is_empty() {
+        return Ok(format!("tidak ada perubahan (skipped={skipped})"));
+    }
+
+    if uploaded > 0 {
+        save_hashes(&prev_hashes);
+    }
+
     let status = if errors.is_empty() {
         "ok"
-    } else if ok_count > 0 {
+    } else if uploaded > 0 || skipped > 0 {
         "partial"
     } else {
         "error"
     };
 
-    let _ = post_finish(&http, &upload_url, &cfg.client_token, &device_id, trigger, status, &counts, &errors);
+    // Kirim log selesai ke D1 jika ada upload atau jika force manual (atau error saat connect/manual).
+    if uploaded > 0 || force || trigger != "auto" {
+        let _ = post_finish(&http, &upload_url, &cfg.client_token, &device_id, trigger, status, &counts, &errors);
+    }
 
-    if ok_count == 0 {
+    if uploaded == 0 && skipped == 0 {
         Err(format!("gagal tarik semua endpoint: {}", errors.join("; ")))
     } else {
-        Ok(format!("status={status}, ok={ok_count}/{}", ENDPOINTS.len()))
+        Ok(format!("status={status}, uploaded={uploaded}, skipped={skipped}"))
     }
 }
 
@@ -118,4 +172,19 @@ fn post_finish(
         "errors": errors,
     });
     post_json(http, url, client_token, device_id, &payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn payload_hash_stabil_dan_berubah_saat_data_berubah() {
+        let a = serde_json::json!({"rows": [{"nisn": "001", "nama": "Budi"}]});
+        let b = serde_json::json!({"rows": [{"nisn": "001", "nama": "Budi"}]});
+        let c = serde_json::json!({"rows": [{"nisn": "001", "nama": "Siti"}]});
+        assert_eq!(payload_hash(&a), payload_hash(&b));
+        assert_ne!(payload_hash(&a), payload_hash(&c));
+        assert_eq!(payload_hash(&a).len(), 64);
+    }
 }

@@ -428,6 +428,36 @@ export async function getDapodikSummary(db) {
   };
 }
 
+export async function getDapodikVersionTag(db, { clientId = '', npsn = '' } = {}) {
+  const cid = s(clientId);
+  const n = s(npsn);
+  let row;
+  if (n) {
+    row = await db
+      .prepare(
+        `SELECT MAX(synced_at) AS v FROM dapodik_sync_logs
+         WHERE client_id IN (SELECT client_id FROM dapodik_sekolah WHERE npsn = ?)`,
+      )
+      .bind(n)
+      .first();
+    if (!row?.v) {
+      row = await db.prepare('SELECT MAX(updated_at) AS v FROM dapodik_sekolah WHERE npsn = ?').bind(n).first();
+    }
+  } else if (cid) {
+    row = await db.prepare('SELECT MAX(synced_at) AS v FROM dapodik_sync_logs WHERE client_id = ?').bind(cid).first();
+    if (!row?.v) {
+      row = await db.prepare('SELECT MAX(updated_at) AS v FROM dapodik_sekolah WHERE client_id = ?').bind(cid).first();
+    }
+  } else {
+    row = await db.prepare('SELECT MAX(synced_at) AS v FROM dapodik_sync_logs').first();
+    if (!row?.v) {
+      row = await db.prepare('SELECT MAX(updated_at) AS v FROM dapodik_sekolah').first();
+    }
+  }
+  const v = Number(row?.v || 0);
+  return v > 0 ? String(v) : '';
+}
+
 export async function getSchoolBundleByNpsn(db, npsnRaw, includeRaw = false) {
   const npsn = s(npsnRaw);
   if (!npsn) return null;

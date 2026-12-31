@@ -17,9 +17,6 @@ binding = "DAPODIK_DB"
 database_name = "agent-connector-dapodik"
 database_id = "d042bc33-969b-41ce-a0ab-b4c44eefeb9a"
 
-[triggers]
-crons = ["0 * * * *"]
-
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ClientSession"]

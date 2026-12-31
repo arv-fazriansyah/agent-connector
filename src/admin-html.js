@@ -879,7 +879,7 @@ code {
         <kbd>Ctrl K</kbd>
       </button>
       <div class="header-right">
-        <button id="btnAutoRefresh" class="btn btn-sm" type="button">Auto: ON</button>
+        <span id="liveBadge" class="badge badge-off" title="Status koneksi Realtime WebSocket"><span class="badge-dot"></span><span>Menghubungkan...</span></span>
         <button id="btnRefresh" class="btn btn-ghost btn-icon" type="button" title="Refresh data">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
         </button>
@@ -1157,21 +1157,19 @@ code {
           <div class="card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">Jadwal Tarik Dapodik Otomatis</h2>
-                <p class="card-desc">Cloudflare Cron mengecek jadwal setiap jam. Client offline menarik otomatis saat kembali online.</p>
+                <h2 class="card-title">Sinkronisasi Dapodik Otomatis</h2>
+                <p class="card-desc">Setiap agent mengecek Dapodik lokal tiap 30 menit (SHA-256 diff) dan hanya mengirim ke D1 jika ada perubahan data.</p>
               </div>
             </div>
-            <div class="field" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-              <input id="dapSchedEnabled" type="checkbox" style="width:16px;height:16px;cursor:pointer">
-              <label for="dapSchedEnabled" style="margin:0;cursor:pointer">Aktifkan Jadwal Otomatis</label>
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="dapSchedHours">Jam Jadwal (WIB, pisah koma)</label>
-              <input id="dapSchedHours" type="text" placeholder="07:00,14:00" autocomplete="off">
+            <div class="release-strip" style="margin-top:0">
+              <div class="release-meta">
+                <span class="badge badge-ok"><span class="badge-dot"></span>Smart Diff Aktif</span>
+                <span class="muted small">0 write D1 saat data tidak berubah</span>
+              </div>
             </div>
             <div class="settings-foot">
-              <span id="dapSchedInfo" class="result-line"></span>
-              <button id="btnSaveSched" class="btn btn-primary btn-sm" type="button">Simpan Jadwal</button>
+              <span class="result-line">Paksa sinkronisasi penuh ke semua client sekarang:</span>
+              <button id="btnSettingsPullAll" class="btn btn-primary btn-sm" type="button">Tarik Paksa Semua</button>
             </div>
           </div>
         </div>
@@ -1212,8 +1210,9 @@ code {
   var statusFilter = 'all';
   var lastMintedToken = '';
   var lastPreviewData = null;
-  var autoRefreshOn = true;
-  var autoRefreshTimer = null;
+  var adminWs = null;
+  var adminWsTimer = null;
+  var refreshDebounce = null;
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -1282,16 +1281,53 @@ code {
     loadClients();
     loadReleaseInfo();
     loadDapodikSummary();
-    startAutoRefresh();
+    connectAdminWs();
   }
 
-  function startAutoRefresh() {
-    if (autoRefreshTimer) clearInterval(autoRefreshTimer);
-    autoRefreshTimer = setInterval(function () {
-      if (autoRefreshOn && !$('appView').hidden && (currentView === 'dashboard' || currentView === 'clients')) {
-        loadClients();
-      }
-    }, 15000);
+  function setLiveBadge(online) {
+    var el = $('liveBadge');
+    if (!el) return;
+    el.className = 'badge ' + (online ? 'badge-ok' : 'badge-off');
+    el.innerHTML = '<span class="badge-dot"></span><span>' + (online ? 'Realtime' : 'Offline') + '</span>';
+  }
+
+  function disconnectAdminWs() {
+    if (adminWsTimer) { clearTimeout(adminWsTimer); adminWsTimer = null; }
+    if (adminWs) { try { adminWs.close(); } catch (e) {} adminWs = null; }
+    setLiveBadge(false);
+  }
+
+  function connectAdminWs() {
+    if (adminWs && (adminWs.readyState === 0 || adminWs.readyState === 1)) return;
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    try {
+      var ws = new WebSocket(proto + location.host + '/admin/ws');
+      adminWs = ws;
+      ws.onopen = function () { setLiveBadge(true); };
+      ws.onmessage = function (ev) {
+        try {
+          var msg = JSON.parse(ev.data);
+          if (refreshDebounce) clearTimeout(refreshDebounce);
+          refreshDebounce = setTimeout(function () {
+            if (msg.type === 'clients_changed') loadClients();
+            if (msg.type === 'dapodik_changed') {
+              loadDapodikSummary();
+              if (currentView === 'dapodik') loadDapodikPreview();
+            }
+          }, 250);
+        } catch (e) {}
+      };
+      ws.onclose = function () {
+        if (adminWs === ws) adminWs = null;
+        setLiveBadge(false);
+        if (!$('appView').hidden) {
+          adminWsTimer = setTimeout(connectAdminWs, 5000);
+        }
+      };
+      ws.onerror = function () { try { ws.close(); } catch (e) {} };
+    } catch (e) {
+      setLiveBadge(false);
+    }
   }
 
   var TITLES = {
@@ -1487,13 +1523,6 @@ code {
       $('barRombel').style.width = Math.round((rom / maxV) * 100) + '%';
       $('barPtk').style.width = Math.round((ptk / maxV) * 100) + '%';
 
-      var sc = j.schedule || {};
-      $('dapSchedEnabled').checked = !!sc.enabled;
-      $('dapSchedHours').value = sc.hours_wib || '07:00,14:00';
-      $('dapSchedInfo').textContent = sc.last_run_slot
-        ? ('Terakhir dijalankan jadwal: ' + sc.last_run_slot + ' WIB')
-        : 'Belum pernah dijalankan otomatis.';
-
       var logs = j.logs || [];
       $('dapLogsBody').innerHTML = logs.map(function (l) {
         var cls = l.status === 'ok' ? 'badge-ok' : (l.status === 'partial' ? 'badge-warn' : 'badge-bad');
@@ -1513,30 +1542,17 @@ code {
     }
   }
 
-  async function saveDapodikSchedule() {
-    try {
-      var j = await api('/admin/api/dapodik/schedule', {
-        method: 'POST',
-        body: JSON.stringify({ enabled: $('dapSchedEnabled').checked, hours_wib: $('dapSchedHours').value })
-      });
-      var sc = j.schedule || {};
-      $('dapSchedHours').value = sc.hours_wib || '';
-      showToast('Jadwal disimpan (' + (sc.enabled ? 'Aktif ' + sc.hours_wib + ' WIB' : 'Nonaktif') + ').', 'ok');
-      await loadDapodikSummary();
-    } catch (e) {
-      showToast(e.message, 'err');
-    }
-  }
-
   async function pullAllDapodik() {
-    $('btnDapPullAll').disabled = true;
+    if ($('btnDapPullAll')) $('btnDapPullAll').disabled = true;
+    if ($('btnSettingsPullAll')) $('btnSettingsPullAll').disabled = true;
     try {
       var j = await api('/admin/api/dapodik/pull', { method: 'POST', body: JSON.stringify({ trigger: 'manual' }) });
       showToast('Tarik Dapodik dipicu: ' + (j.sent || 0) + ' online, ' + (j.queued || 0) + ' antre offline.', 'ok');
     } catch (e) {
       showToast('Gagal memicu tarik data: ' + e.message, 'err');
     } finally {
-      $('btnDapPullAll').disabled = false;
+      if ($('btnDapPullAll')) $('btnDapPullAll').disabled = false;
+      if ($('btnSettingsPullAll')) $('btnSettingsPullAll').disabled = false;
     }
   }
 
@@ -1697,6 +1713,7 @@ code {
   });
 
   $('btnLogout').addEventListener('click', async function () {
+    disconnectAdminWs();
     try { await api('/admin/logout', { method: 'POST', body: '{}' }); } catch (e) {}
     clientList = [];
     showLogin();
@@ -1755,10 +1772,6 @@ code {
     var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     applyTheme(cur);
   });
-  $('btnAutoRefresh').addEventListener('click', function () {
-    autoRefreshOn = !autoRefreshOn;
-    $('btnAutoRefresh').textContent = 'Auto: ' + (autoRefreshOn ? 'ON' : 'OFF');
-  });
   $('btnCopyToken').addEventListener('click', async function () {
     if (!lastMintedToken) return;
     try { await navigator.clipboard.writeText(lastMintedToken); showToast('Token disalin.', 'ok'); }
@@ -1792,7 +1805,7 @@ code {
     }
   });
   $('btnDapPullAll').addEventListener('click', pullAllDapodik);
-  $('btnSaveSched').addEventListener('click', saveDapodikSchedule);
+  if ($('btnSettingsPullAll')) $('btnSettingsPullAll').addEventListener('click', pullAllDapodik);
   $('btnDapLoad').addEventListener('click', loadDapodikPreview);
   $('btnDapExport').addEventListener('click', exportDapodikJson);
   $('btnDapRefresh').addEventListener('click', function () { loadDapodikSummary(); loadDapodikPreview(); });

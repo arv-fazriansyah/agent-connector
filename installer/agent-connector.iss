@@ -34,6 +34,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+DisableReadyMemo=yes
 ; Deteksi & tutup daemon yang sedang berjalan saat upgrade/uninstall.
 AppMutex=Local\AgentConnectorMutex
 CloseApplications=force
@@ -77,6 +78,61 @@ end;
 function ShouldRunDaemon: Boolean;
 begin
   Result := HasExistingConfig or WizardSilent;
+end;
+
+procedure InitializeWizard;
+var
+  Pad, BtnW, BtnH, BtnY, HeaderH: Integer;
+begin
+  Pad := ScaleX(20);
+  HeaderH := ScaleY(56);
+  BtnW := ScaleX(84);
+  BtnH := ScaleY(28);
+
+  WizardForm.Caption := 'Agent Connector v{#MyAppVersion}';
+  WizardForm.ClientWidth := ScaleX(380);
+  WizardForm.ClientHeight := ScaleY(148);
+  WizardForm.BorderIcons := [biSystemMenu, biMinimize];
+
+  // Header ringkas tanpa ikon kotak CD default
+  WizardForm.MainPanel.SetBounds(0, 0, WizardForm.ClientWidth, HeaderH);
+  WizardForm.WizardSmallBitmapImage.Visible := False;
+  WizardForm.PageNameLabel.SetBounds(Pad, ScaleY(14), WizardForm.ClientWidth - Pad * 2, ScaleY(20));
+  WizardForm.PageDescriptionLabel.SetBounds(Pad, ScaleY(36), WizardForm.ClientWidth - Pad * 2, ScaleY(18));
+  WizardForm.Bevel1.Visible := False;
+
+  // Area isi rapat tepat di bawah subjudul
+  WizardForm.InnerNotebook.SetBounds(Pad, HeaderH + ScaleY(4), WizardForm.ClientWidth - Pad * 2, ScaleY(36));
+  WizardForm.ReadyLabel.SetBounds(0, 0, WizardForm.InnerNotebook.Width, ScaleY(24));
+
+  // Progress bar saat instalasi berjalan
+  WizardForm.StatusLabel.SetBounds(0, 0, WizardForm.InnerNotebook.Width, ScaleY(16));
+  WizardForm.FilenameLabel.Visible := False;
+  WizardForm.ProgressGauge.SetBounds(0, ScaleY(18), WizardForm.InnerNotebook.Width, ScaleY(16));
+
+  // Bar tombol bawah (Install & Batal)
+  BtnY := WizardForm.ClientHeight - BtnH - ScaleY(12);
+  WizardForm.Bevel.SetBounds(0, BtnY - ScaleY(10), WizardForm.ClientWidth, ScaleY(1));
+  WizardForm.BackButton.Visible := False;
+  WizardForm.CancelButton.SetBounds(WizardForm.ClientWidth - Pad - BtnW, BtnY, BtnW, BtnH);
+  WizardForm.NextButton.SetBounds(WizardForm.CancelButton.Left - ScaleX(8) - BtnW, BtnY, BtnW, BtnH);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  WizardForm.BackButton.Visible := False;
+  WizardForm.CancelButton.Caption := 'Batal';
+  if CurPageID = wpReady then
+  begin
+    WizardForm.PageNameLabel.Caption := 'Pasang Agent Connector';
+    WizardForm.PageDescriptionLabel.Caption := 'Berjalan ringan di System Tray & auto-update otomatis.';
+    WizardForm.ReadyLabel.Caption := 'Klik Install untuk melanjutkan pemasangan.';
+  end
+  else if CurPageID = wpInstalling then
+  begin
+    WizardForm.PageNameLabel.Caption := 'Memasang Agent Connector...';
+    WizardForm.PageDescriptionLabel.Caption := 'Mohon tunggu sebentar.';
+  end;
 end;
 
 // Hentikan proses agent-connector.exe sebelum Inno Setup mengecek AppMutex / menimpa / menghapus file.

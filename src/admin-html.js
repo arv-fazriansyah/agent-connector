@@ -880,9 +880,6 @@ code {
       </button>
       <div class="header-right">
         <span id="liveBadge" class="badge badge-off" title="Status koneksi Realtime WebSocket"><span class="badge-dot"></span><span>Menghubungkan...</span></span>
-        <button id="btnRefresh" class="btn btn-ghost btn-icon" type="button" title="Refresh data">
-          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-        </button>
         <button id="btnTheme" class="btn btn-ghost btn-icon" type="button" title="Ganti tema">
           <svg id="icMoon" class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
           <svg id="icSun" class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
@@ -1758,12 +1755,6 @@ code {
 
   $('btnCreate').addEventListener('click', createClient);
   $('btnSend').addEventListener('click', sendMsg);
-  $('btnRefresh').addEventListener('click', function () {
-    loadClients();
-    loadReleaseInfo(true);
-    loadDapodikSummary();
-    showToast('Data dimuat ulang.');
-  });
   $('clientsBody').addEventListener('click', onAction);
   $('btnTheme').addEventListener('click', function () {
     var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';

@@ -17,20 +17,9 @@ use crate::config::Config;
 use crate::messages::parse_notification;
 use crate::notify;
 
-// Log `[ws]/[dapodik]/[toast]/[parse]` bisa dibisukan (mode menu, agar tampilan
-// tidak terisi oleh log background).
-static QUIET: AtomicBool = AtomicBool::new(false);
-
-/// Bisukan (`true`) atau nyatakan log background. Global, dibaca tiap cetak.
-pub fn set_quiet(quiet: bool) {
-    QUIET.store(quiet, Ordering::Relaxed);
-}
-
-/// Cetak log `[tag] msg` hanya saat tidak quiet.
+/// Cetak log `[tag] msg` ke stderr (untuk debug).
 fn log(tag: &str, msg: &str) {
-    if !QUIET.load(Ordering::Relaxed) {
-        eprintln!("[{tag}] {msg}");
-    }
+    eprintln!("[{tag}] {msg}");
 }
 
 // State koneksi WS (dibaca menu/status).

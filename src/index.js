@@ -481,27 +481,34 @@ export default {
         const tag = String(rel.tag_name || '').trim().replace(/^v/i, '');
         const assets = Array.isArray(rel.assets) ? rel.assets : [];
         const installer = assets.find((a) => /^AgentConnector-Setup-.*\.exe$/i.test(a.name || ''));
-        const sums = assets.find((a) => /^SHA256SUMS\.txt$/i.test(a.name || ''));
-        if (!tag || !installer?.browser_download_url || !sums?.browser_download_url) {
+        if (!tag || !installer?.browser_download_url) {
           return new Response(JSON.stringify({ ok: true, available: false }), {
             headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
           });
         }
-        const sumsRes = await fetch(sums.browser_download_url, {
-          headers: { 'user-agent': 'agent-connector-worker' },
-        });
-        if (!sumsRes.ok) {
-          return new Response(JSON.stringify({ ok: true, available: false }), {
-            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-          });
-        }
-        const sumsText = await sumsRes.text();
+        // Prioritas 1: ambil digest sha256 resmi langsung dari metadata asset GitHub.
         let foundSha = '';
-        for (const line of sumsText.split(/\r?\n/)) {
-          const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
-          if (m && m[2].trim().toLowerCase() === String(installer.name).toLowerCase()) {
-            foundSha = m[1].toLowerCase();
-            break;
+        const digestMatch = String(installer.digest || '').trim().match(/^sha256:([a-fA-F0-9]{64})$/i);
+        if (digestMatch) {
+          foundSha = digestMatch[1].toLowerCase();
+        }
+        // Fallback: baca SHA256SUMS.txt bila digest tidak ada.
+        if (!foundSha) {
+          const sums = assets.find((a) => /^SHA256SUMS\.txt$/i.test(a.name || ''));
+          if (sums?.browser_download_url) {
+            const sumsRes = await fetch(sums.browser_download_url, {
+              headers: { 'user-agent': 'agent-connector-worker' },
+            });
+            if (sumsRes.ok) {
+              const sumsText = await sumsRes.text();
+              for (const line of sumsText.split(/\r?\n/)) {
+                const m = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+                if (m && m[2].trim().toLowerCase() === String(installer.name).toLowerCase()) {
+                  foundSha = m[1].toLowerCase();
+                  break;
+                }
+              }
+            }
           }
         }
         if (!foundSha) {

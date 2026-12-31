@@ -257,19 +257,6 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
-/// Hapus file `client.json` tersimpan agar user bisa melakukan aktivasi ulang / ganti license.
-pub fn clear_config() {
-    if let Some(p) = find_client_json() {
-        let _ = fs::remove_file(p);
-    }
-    if let Some(p) = app_config_path() {
-        let _ = fs::remove_file(p);
-    }
-    if let Some(d) = legacy_temp_config_dir() {
-        let _ = fs::remove_file(d.join("client.json"));
-    }
-}
-
 pub fn looks_like_token(s: &str) -> bool {
     // token format: <client_id>.<base64url-signature>
     let s = s.trim();

@@ -47,7 +47,8 @@ Source: "..\agent\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: igno
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"; IconFilename: "{sys}\shell32.dll"; IconIndex: 131
+Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 
 [Registry]
 ; Autostart per-user (headless) setiap Windows login.
@@ -74,12 +75,29 @@ begin
   Result := not HasExistingConfig;
 end;
 
-// Hentikan proses daemon lama secara halus sebelum menimpa binary saat upgrade.
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+// Hentikan proses agent-connector.exe sebelum Inno Setup mengecek AppMutex / menimpa / menghapus file.
+procedure KillRunningAgent;
 var
   ResultCode: Integer;
 begin
-  Result := '';
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExeName} /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(500);
+end;
+
+function InitializeSetup: Boolean;
+begin
+  KillRunningAgent;
+  Result := True;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  KillRunningAgent;
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  KillRunningAgent;
 end;

@@ -84,8 +84,9 @@ fn build_config(
     let mut file_dapodik_base_url = None;
     let mut file_dapodik_token = None;
     if let Some(content) = file_content {
+        let clean = content.trim_start_matches('\u{feff}');
         let parsed: serde_json::Value =
-            serde_json::from_str(content).map_err(|e| format!("client.json tidak valid: {e}"))?;
+            serde_json::from_str(clean).map_err(|e| format!("client.json tidak valid: {e}"))?;
         file_worker_url = parsed.get("worker_url").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
         file_client_token = parsed.get("client_token").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
         file_app_id = parsed.get("app_id").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
@@ -224,13 +225,12 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("gagal buat folder config: {e}"))?;
     }
-    // pertahankan field dapodik lama bila cfg tidak mengisinya
+    // pertahankan dapodik_base_url lama bila cfg tidak mengisinya
     let mut existing_dapodik_base_url = None;
-    let mut existing_dapodik_token = None;
     if let Ok(content) = fs::read_to_string(&path) {
-        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&content) {
+        let clean = content.trim_start_matches('\u{feff}');
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(clean) {
             existing_dapodik_base_url = parsed.get("dapodik_base_url").and_then(|v| v.as_str()).map(|s| s.to_string());
-            existing_dapodik_token = parsed.get("dapodik_token").and_then(|v| v.as_str()).map(|s| s.to_string());
         }
     }
     let dapodik_base_url = if !cfg.dapodik_base_url.trim().is_empty() {
@@ -240,11 +240,7 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
     } else {
         Some(DEFAULT_DAPODIK_BASE_URL.to_string())
     };
-    let dapodik_token = if !cfg.dapodik_token.trim().is_empty() {
-        Some(cfg.dapodik_token.clone())
-    } else {
-        existing_dapodik_token
-    };
+    let dapodik_token = cfg.dapodik_token.trim();
 
     let mut json = serde_json::json!({
         "worker_url": cfg.worker_url,
@@ -253,10 +249,25 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
         "app_id": cfg.app_id,
         "dapodik_base_url": dapodik_base_url.as_deref().unwrap_or(DEFAULT_DAPODIK_BASE_URL),
     });
-    if let Some(v) = dapodik_token { if !v.trim().is_empty() { json["dapodik_token"] = serde_json::Value::String(v); } }
+    if !dapodik_token.is_empty() {
+        json["dapodik_token"] = serde_json::Value::String(dapodik_token.to_string());
+    }
     let body = serde_json::to_string_pretty(&json).map_err(|e| format!("gagal serialize config: {e}"))?;
     fs::write(&path, body).map_err(|e| format!("gagal simpan config: {e}"))?;
     Ok(path)
+}
+
+/// Hapus file `client.json` tersimpan agar user bisa melakukan aktivasi ulang / ganti license.
+pub fn clear_config() {
+    if let Some(p) = find_client_json() {
+        let _ = fs::remove_file(p);
+    }
+    if let Some(p) = app_config_path() {
+        let _ = fs::remove_file(p);
+    }
+    if let Some(d) = legacy_temp_config_dir() {
+        let _ = fs::remove_file(d.join("client.json"));
+    }
 }
 
 pub fn looks_like_token(s: &str) -> bool {
@@ -285,7 +296,12 @@ pub fn config_from_token(token: &str) -> Result<Config, String> {
 pub fn enroll(worker_url: &str, enroll_code: &str, client_id: &str) -> Result<Config, String> {
     let worker_url = worker_url.trim().trim_end_matches('/');
     let url = format!("{}/enroll", worker_url);
-    let resp = ureq::post(&url)
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .build();
+    let resp = agent
+        .post(&url)
         .set("content-type", "application/json")
         .send_json(serde_json::json!({
             "client_id": client_id,
@@ -517,5 +533,14 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.worker_url, "https://contoh.workers.dev");
         assert_eq!(cfg.client_token, token);
+    }
+
+    #[test]
+    fn build_config_menerima_utf8_bom() {
+        let sig = "A".repeat(43);
+        let token = format!("pc-bom.{sig}");
+        let with_bom = format!("\u{feff}{{\"worker_url\":\"https://x.workers.dev\",\"client_token\":\"{token}\"}}");
+        let cfg = build_config(Some(&with_bom), None, None).unwrap();
+        assert_eq!(cfg.client_id, "pc-bom");
     }
 }

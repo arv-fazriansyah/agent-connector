@@ -35,8 +35,15 @@ impl Drop for AppMutexGuard {
     }
 }
 
-/// Buat/pegang Named Mutex `Local\AgentConnectorMutex` selama proses daemon hidup.
-pub fn acquire_app_mutex() -> Option<AppMutexGuard> {
+/// Hasil percobaan mengambil Named Mutex single-instance.
+pub enum MutexAcquire {
+    Acquired(AppMutexGuard),
+    AlreadyRunning,
+}
+
+/// Buat/pegang Named Mutex `Local\AgentConnectorMutex` selama proses hidup.
+/// Mengembalikan `AlreadyRunning` bila instance lain sudah aktif.
+pub fn acquire_app_mutex() -> MutexAcquire {
     #[cfg(windows)]
     {
         extern "system" {
@@ -45,18 +52,154 @@ pub fn acquire_app_mutex() -> Option<AppMutexGuard> {
                 bInitialOwner: i32,
                 lpName: *const u16,
             ) -> *mut u8;
+            fn GetLastError() -> u32;
+            fn CloseHandle(hObject: *mut u8) -> i32;
         }
+        const ERROR_ALREADY_EXISTS: u32 = 183;
         let wide: Vec<u16> = APP_MUTEX_NAME.encode_utf16().chain(std::iter::once(0)).collect();
         let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, wide.as_ptr()) };
         if handle.is_null() {
-            None
-        } else {
-            Some(AppMutexGuard { handle })
+            return MutexAcquire::Acquired(AppMutexGuard { handle });
         }
+        let err = unsafe { GetLastError() };
+        if err == ERROR_ALREADY_EXISTS {
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            return MutexAcquire::AlreadyRunning;
+        }
+        MutexAcquire::Acquired(AppMutexGuard { handle })
     }
     #[cfg(not(windows))]
     {
-        Some(AppMutexGuard {})
+        MutexAcquire::Acquired(AppMutexGuard {})
+    }
+}
+
+fn show_trigger_file() -> Option<std::path::PathBuf> {
+    crate::config::app_data_dir().map(|d| d.join("show.trigger"))
+}
+
+/// Minta instance yang sudah berjalan di System Tray untuk menampilkan jendelanya.
+pub fn signal_show_window() {
+    if let Some(p) = show_trigger_file() {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&p, "show");
+    }
+}
+
+/// Cek & hapus file `show.trigger`; `true` bila ada permintaan tampilkan jendela.
+pub fn consume_show_signal() -> bool {
+    if let Some(p) = show_trigger_file() {
+        if p.exists() {
+            let _ = std::fs::remove_file(&p);
+            return true;
+        }
+    }
+    false
+}
+
+/// Tampilkan & fokuskan jendela Win32 berdasarkan judulnya secara langsung
+/// (melewati antrean event winit/eframe yang berhenti saat jendela hidden).
+pub fn show_window_by_title(title: &str) -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> isize;
+            fn ShowWindow(hwnd: isize, nCmdShow: i32) -> i32;
+            fn SetForegroundWindow(hwnd: isize) -> i32;
+        }
+        const SW_SHOW: i32 = 5;
+        const SW_RESTORE: i32 = 9;
+        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let hwnd = FindWindowW(std::ptr::null(), wide.as_ptr());
+            if hwnd != 0 {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = SetForegroundWindow(hwnd);
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        false
+    }
+}
+
+/// Sembunyikan jendela Win32 berdasarkan judulnya ke System Tray.
+pub fn hide_window_by_title(title: &str) -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> isize;
+            fn ShowWindow(hwnd: isize, nCmdShow: i32) -> i32;
+        }
+        const SW_HIDE: i32 = 0;
+        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let hwnd = FindWindowW(std::ptr::null(), wide.as_ptr());
+            if hwnd != 0 {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        false
+    }
+}
+
+/// Proses semua pesan Win32 yang mengantre di thread saat ini (non-blocking).
+/// Dipakai oleh thread dedicated System Tray agar menu klik-kanan & klik ikon
+/// selalu merespons secara independen dari jendela GUI.
+pub fn pump_thread_messages() {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Point {
+            x: i32,
+            y: i32,
+        }
+        #[repr(C)]
+        struct Msg {
+            hwnd: isize,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
+            time: u32,
+            pt: Point,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn PeekMessageW(
+                lpMsg: *mut Msg,
+                hWnd: isize,
+                wMsgFilterMin: u32,
+                wMsgFilterMax: u32,
+                wRemoveMsg: u32,
+            ) -> i32;
+            fn TranslateMessage(lpMsg: *const Msg) -> i32;
+            fn DispatchMessageW(lpMsg: *const Msg) -> isize;
+        }
+        const PM_REMOVE: u32 = 0x0001;
+        unsafe {
+            let mut msg: Msg = std::mem::zeroed();
+            while PeekMessageW(&mut msg, 0, 0, 0, PM_REMOVE) != 0 {
+                let _ = TranslateMessage(&msg);
+                let _ = DispatchMessageW(&msg);
+            }
+        }
     }
 }
 

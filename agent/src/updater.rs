@@ -339,10 +339,14 @@ fn launch_silent_installer(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Background loop untuk mode `--daemon`: cek update 30 detik setelah startup,
-/// lalu tiap 6 jam atau segera saat `trigger` dipicu (mis. dari WS `check_update`).
-/// Return `Some(version)` bila installer sudah dijalankan dan daemon harus exit.
-pub async fn supervise_updates(cfg: Arc<Mutex<Config>>, trigger: Arc<Notify>) -> Option<String> {
+/// Background loop: cek update 30 detik setelah startup, lalu tiap 6 jam atau
+/// segera saat `trigger` dipicu (dari WS `check_update` atau tombol GUI).
+/// Return `Some(version)` bila installer sudah dijalankan dan proses harus exit.
+pub async fn supervise_updates(
+    cfg: Arc<Mutex<Option<Config>>>,
+    trigger: Arc<Notify>,
+    last_status: Arc<Mutex<String>>,
+) -> Option<String> {
     // Tunggu startup selesai (WS & Dapodik sync jalan dulu) atau trigger cepat.
     tokio::select! {
         _ = tokio::time::sleep(STARTUP_CHECK_DELAY) => {}
@@ -350,17 +354,32 @@ pub async fn supervise_updates(cfg: Arc<Mutex<Config>>, trigger: Arc<Notify>) ->
     }
 
     loop {
-        let worker_url = cfg.lock().unwrap().worker_url.clone();
-        let res = tokio::task::spawn_blocking(move || check_and_apply_update(&worker_url)).await;
-        match res {
-            Ok(Ok(UpdateOutcome::Restarting(ver))) => {
-                eprintln!("[updater] menginstal versi {ver}, keluar untuk restart...");
-                return Some(ver);
+        let worker_url = cfg.lock().unwrap().as_ref().map(|c| c.worker_url.clone());
+        if let Some(worker_url) = worker_url {
+            *last_status.lock().unwrap() = "Memeriksa update...".to_string();
+            let res = tokio::task::spawn_blocking(move || check_and_apply_update(&worker_url)).await;
+            match res {
+                Ok(Ok(UpdateOutcome::Restarting(ver))) => {
+                    *last_status.lock().unwrap() = format!("Menginstal v{ver}...");
+                    eprintln!("[updater] menginstal versi {ver}, keluar untuk restart...");
+                    return Some(ver);
+                }
+                Ok(Ok(UpdateOutcome::UpToDate)) => {
+                    *last_status.lock().unwrap() = format!("Sudah versi terbaru (v{CURRENT_VERSION})");
+                }
+                Ok(Ok(UpdateOutcome::Skipped(msg))) => {
+                    *last_status.lock().unwrap() = msg.clone();
+                    eprintln!("[updater] {msg}");
+                }
+                Ok(Err(e)) => {
+                    *last_status.lock().unwrap() = format!("Gagal cek update: {e}");
+                    eprintln!("[updater] {e}");
+                }
+                Err(e) => {
+                    *last_status.lock().unwrap() = "Gagal cek update".to_string();
+                    eprintln!("[updater] task panic: {e}");
+                }
             }
-            Ok(Ok(UpdateOutcome::UpToDate)) => {}
-            Ok(Ok(UpdateOutcome::Skipped(msg))) => eprintln!("[updater] {msg}"),
-            Ok(Err(e)) => eprintln!("[updater] {e}"),
-            Err(e) => eprintln!("[updater] task panic: {e}"),
         }
 
         tokio::select! {

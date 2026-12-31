@@ -542,6 +542,19 @@ test('Worker + Durable Object: alur WebSocket, multi-client, validasi', async (t
     const html = await r.text();
     assert.match(html, /Agent Connector Admin/);
     assert.match(html, /client_id/);
+    assert.match(html, /btnTriggerUpdate/);
+  });
+
+  await t.test('admin api update: POST /admin/api/update mengirim check_update ke client online', async () => {
+    const r = await fetch(`${BASE}/admin/api/update`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${WEBHOOK_TOKEN}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.broadcast, true);
   });
 
   await t.test('admin api: CRUD client + kirim pesan', async () => {

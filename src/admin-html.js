@@ -21,6 +21,41 @@ export const ADMIN_HTML = `<!doctype html>
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 8px 24px rgba(15, 23, 42, .05);
 }
+[data-theme="dark"] {
+  --bg: #0b1120;
+  --panel: #111827;
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --line: #1f2937;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+}
+[data-theme="dark"] .card,
+[data-theme="dark"] .stat-card { border-color: #1f2937; }
+[data-theme="dark"] th { background: #0f172a; }
+[data-theme="dark"] tbody tr:hover { background: #1e293b; }
+[data-theme="dark"] td { border-bottom-color: #1f2937; }
+[data-theme="dark"] input,
+[data-theme="dark"] textarea { background: #0f172a; color: #f1f5f9; border-color: #334155; }
+[data-theme="dark"] code { background: #1e293b; color: #e2e8f0; }
+[data-theme="dark"] .btn { background: #1e293b; color: #e2e8f0; border-color: #334155; }
+[data-theme="dark"] .btn:hover { background: #334155; }
+[data-theme="dark"] .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+[data-theme="dark"] .btn-danger { background: rgba(220, 38, 38, .15); color: #fca5a5; border-color: rgba(220, 38, 38, .4); }
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.filter-bar input { max-width: 260px; }
+.chip-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.chip.is-active { background: var(--brand); color: #fff; border-color: var(--brand); }
+.release-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+}
+.release-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.code-wrap { position: relative; }
+.btn-copy-inline { position: absolute; top: 8px; right: 8px; font-size: 11px; padding: 4px 9px; }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
@@ -471,7 +506,11 @@ code {
         <h1 id="pageTitle">Dashboard</h1>
         <p id="pageSub">Ringkasan client dan aktivitas notifikasi.</p>
       </div>
-      <button id="btnRefresh" class="btn" type="button">Refresh Data</button>
+      <div class="topbar-actions">
+        <button id="btnTheme" class="btn btn-sm" type="button" title="Ganti tema gelap/terang">Tema Gelap</button>
+        <button id="btnAutoRefresh" class="btn btn-sm" type="button">Auto-Refresh: ON</button>
+        <button id="btnRefresh" class="btn btn-sm" type="button">Refresh</button>
+      </div>
     </div>
 
     <!-- Dashboard -->
@@ -496,6 +535,17 @@ code {
           <div class="stat-label">Revoked</div>
           <div id="statRevoked" class="stat-value">0</div>
           <div class="stat-hint">Lisensi dinonaktifkan</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="release-bar">
+          <div class="release-meta">
+            <strong>Auto-Update Agent:</strong>
+            <span id="releaseBadge" class="pill pill-off">Memeriksa...</span>
+            <span id="releaseInfo" class="muted small"></span>
+          </div>
+          <button id="btnTriggerUpdate" class="btn btn-sm" type="button">Picu Cek Update Semua Client</button>
         </div>
       </div>
 
@@ -532,7 +582,10 @@ code {
           </div>
           <button id="btnCreate" class="btn btn-primary" type="button">Buat Token</button>
         </div>
-        <pre id="tokenOut" class="code-box" style="margin-top:14px"></pre>
+        <div class="code-wrap" style="margin-top:14px">
+          <pre id="tokenOut" class="code-box"></pre>
+          <button id="btnCopyToken" class="btn btn-sm btn-copy-inline" type="button" hidden>Salin Token</button>
+        </div>
       </div>
 
       <div class="card">
@@ -542,6 +595,15 @@ code {
             <p class="hint">Data registry + status realtime per client.</p>
           </div>
           <button id="btnRefreshClients" class="btn btn-sm" type="button">Refresh</button>
+        </div>
+        <div class="filter-bar">
+          <input id="clientSearch" placeholder="Cari client_id..." autocomplete="off">
+          <div class="chip-group" id="statusFilter">
+            <button class="chip is-active" type="button" data-filter="all">Semua</button>
+            <button class="chip" type="button" data-filter="online">Online</button>
+            <button class="chip" type="button" data-filter="offline">Offline</button>
+            <button class="chip" type="button" data-filter="revoked">Revoked</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -608,6 +670,20 @@ code {
   var clientList = [];
   var currentView = 'dashboard';
   var toastTimer = null;
+  var statusFilter = 'all';
+  var lastMintedToken = '';
+  var autoRefreshOn = true;
+  var autoRefreshTimer = null;
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('ac_admin_theme', theme); } catch (e) {}
+    if ($('btnTheme')) $('btnTheme').textContent = theme === 'dark' ? 'Tema Terang' : 'Tema Gelap';
+  }
+  try {
+    var savedTheme = localStorage.getItem('ac_admin_theme');
+    if (savedTheme === 'dark' || savedTheme === 'light') applyTheme(savedTheme);
+  } catch (e) {}
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -657,6 +733,34 @@ code {
     $('userAvatar').textContent = (username || 'A').charAt(0).toUpperCase();
     navigate('dashboard');
     loadClients();
+    loadReleaseInfo();
+    startAutoRefresh();
+  }
+
+  function startAutoRefresh() {
+    if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+    autoRefreshTimer = setInterval(function () {
+      if (autoRefreshOn && !$('appView').hidden && (currentView === 'dashboard' || currentView === 'clients')) {
+        loadClients();
+      }
+    }, 15000);
+  }
+
+  async function loadReleaseInfo() {
+    try {
+      var r = await api('/agent/latest', { method: 'GET' });
+      var badge = $('releaseBadge');
+      var info = $('releaseInfo');
+      if (r.available) {
+        badge.className = 'pill pill-ok';
+        badge.textContent = 'v' + r.version;
+        info.textContent = 'SHA-256: ' + (r.sha256 || '').slice(0, 12) + '...';
+      } else {
+        badge.className = 'pill pill-off';
+        badge.textContent = 'Belum dikonfigurasi';
+        info.textContent = 'Set AGENT_LATEST_VERSION, URL & SHA256 di Worker.';
+      }
+    } catch (e) {}
   }
 
   var TITLES = {
@@ -705,7 +809,15 @@ code {
   }
 
   function renderClients() {
-    var rows = clientList.map(function (c) {
+    var q = ($('clientSearch') ? $('clientSearch').value : '').trim().toLowerCase();
+    var filtered = clientList.filter(function (c) {
+      if (q && String(c.client_id || '').toLowerCase().indexOf(q) === -1) return false;
+      if (statusFilter === 'online') return c.online && !c.revoked;
+      if (statusFilter === 'offline') return !c.online && !c.revoked;
+      if (statusFilter === 'revoked') return !!c.revoked;
+      return true;
+    });
+    var rows = filtered.map(function (c) {
       var id = esc(c.client_id);
       return '<tr>' +
         '<td><code>' + id + '</code></td>' +
@@ -744,7 +856,9 @@ code {
     try {
       var j = await api('/admin/api/clients', { method: 'POST', body: JSON.stringify({ client_id: client_id }) });
       var out = ['client_id: ' + j.client_id, 'token:', j.token].join(String.fromCharCode(10));
+      lastMintedToken = j.token || '';
       $('tokenOut').textContent = out;
+      if ($('btnCopyToken')) $('btnCopyToken').hidden = !lastMintedToken;
       $('sendClientId').value = j.client_id;
       $('newClientId').value = '';
       showToast('Token berhasil dibuat untuk ' + j.client_id, 'ok');
@@ -863,9 +977,52 @@ code {
 
   $('btnCreate').addEventListener('click', createClient);
   $('btnSend').addEventListener('click', sendMsg);
-  $('btnRefresh').addEventListener('click', function () { loadClients(); showToast('Data dimuat ulang.'); });
+  $('btnRefresh').addEventListener('click', function () { loadClients(); loadReleaseInfo(); showToast('Data dimuat ulang.'); });
   $('btnRefreshClients').addEventListener('click', loadClients);
   $('clientsBody').addEventListener('click', onAction);
+  if ($('btnTheme')) {
+    $('btnTheme').addEventListener('click', function () {
+      var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      applyTheme(cur);
+    });
+  }
+  if ($('btnAutoRefresh')) {
+    $('btnAutoRefresh').addEventListener('click', function () {
+      autoRefreshOn = !autoRefreshOn;
+      $('btnAutoRefresh').textContent = 'Auto-Refresh: ' + (autoRefreshOn ? 'ON' : 'OFF');
+    });
+  }
+  if ($('btnCopyToken')) {
+    $('btnCopyToken').addEventListener('click', async function () {
+      if (!lastMintedToken) return;
+      try { await navigator.clipboard.writeText(lastMintedToken); showToast('Token disalin ke clipboard.', 'ok'); }
+      catch (e) { showToast('Gagal menyalin token.', 'err'); }
+    });
+  }
+  if ($('clientSearch')) $('clientSearch').addEventListener('input', renderClients);
+  if ($('statusFilter')) {
+    $('statusFilter').addEventListener('click', function (e) {
+      var chip = e.target.closest('button[data-filter]');
+      if (!chip) return;
+      statusFilter = chip.getAttribute('data-filter');
+      var all = $('statusFilter').querySelectorAll('.chip');
+      for (var i = 0; i < all.length; i++) all[i].classList.toggle('is-active', all[i] === chip);
+      renderClients();
+    });
+  }
+  if ($('btnTriggerUpdate')) {
+    $('btnTriggerUpdate').addEventListener('click', async function () {
+      $('btnTriggerUpdate').disabled = true;
+      try {
+        var j = await api('/admin/api/update', { method: 'POST', body: '{}' });
+        showToast('Sinyal cek update dikirim ke ' + j.sent + ' client online.', 'ok');
+      } catch (e) {
+        showToast('Gagal kirim sinyal update: ' + e.message, 'err');
+      } finally {
+        $('btnTriggerUpdate').disabled = false;
+      }
+    });
+  }
 
   (async function boot() {
     try {

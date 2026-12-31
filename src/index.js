@@ -67,6 +67,9 @@ export class ClientSession {
     if (request.method === 'POST' && url.pathname === '/internal/send') {
       return this.internalSend(request);
     }
+    if (request.method === 'POST' && url.pathname === '/internal/check-update') {
+      return this.internalCheckUpdate();
+    }
     if (request.method === 'GET' && url.pathname === '/internal/status') {
       return this.internalStatus();
     }
@@ -81,6 +84,21 @@ export class ClientSession {
     }
     return new Response(JSON.stringify({ error: 'not_found' }), {
       status: 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  internalCheckUpdate() {
+    const sockets = this.state.getWebSockets();
+    let sent = 0;
+    const msg = JSON.stringify({ type: 'check_update' });
+    for (const ws of sockets) {
+      try {
+        ws.send(msg);
+        sent += 1;
+      } catch {}
+    }
+    return new Response(JSON.stringify({ ok: true, sent }), {
       headers: { 'content-type': 'application/json' },
     });
   }
@@ -644,6 +662,35 @@ export default {
           failed,
           results,
         });
+      }
+
+      // POST /admin/api/update (picu check_update ke 1 client atau semua client online)
+      if (request.method === 'POST' && url.pathname === '/admin/api/update') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const rawClientId = typeof body?.client_id === 'string' ? body.client_id.trim() : '';
+        if (rawClientId) {
+          const id = normalizeClientId(rawClientId);
+          if (!id) return jsonResponse({ error: 'invalid_client_id' }, 400);
+          const stub = env.CLIENTS.getByName(id);
+          const r = await stub.fetch(new Request(new URL('/internal/check-update', url.origin), { method: 'POST' }));
+          return r;
+        }
+        const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
+        const regJson = await regRes.json();
+        const clients = regJson.clients || [];
+        let sent = 0;
+        let skippedRevoked = 0;
+        for (const c of clients) {
+          if (c.revoked) { skippedRevoked += 1; continue; }
+          try {
+            const stub = env.CLIENTS.getByName(c.client_id);
+            const r = await stub.fetch(new Request(new URL('/internal/check-update', url.origin), { method: 'POST' }));
+            const j = await r.json();
+            sent += j.sent || 0;
+          } catch {}
+        }
+        return jsonResponse({ ok: true, broadcast: true, total: clients.length, sent, skipped_revoked: skippedRevoked });
       }
 
       // GET /admin/api/clients

@@ -38,34 +38,50 @@ pub const STATE_STOPPED: u8 = 0;
 pub const STATE_CONNECTING: u8 = 1;
 pub const STATE_CONNECTED: u8 = 2;
 
-/// Kontrol bersama untuk loop WS: bisa di-start/stop dari menu/daemon.
+/// Kontrol bersama untuk loop WS: bisa di-start/stop dari menu/daemon/GUI.
 #[derive(Clone)]
 pub struct WsControl {
     pub running: Arc<AtomicBool>,
+    pub reconnect_req: Arc<AtomicBool>,
     pub state: Arc<AtomicU8>,
     pub last_message: Arc<Mutex<String>>,
     pub last_error: Arc<Mutex<String>>,
     pub update_trigger: Arc<Notify>,
+    pub state_notify: Arc<Notify>,
 }
 
 impl WsControl {
     pub fn new() -> Self {
         Self {
             running: Arc::new(AtomicBool::new(false)),
+            reconnect_req: Arc::new(AtomicBool::new(false)),
             state: Arc::new(AtomicU8::new(STATE_STOPPED)),
             last_message: Arc::new(Mutex::new(String::new())),
             last_error: Arc::new(Mutex::new(String::new())),
             update_trigger: Arc::new(Notify::new()),
+            state_notify: Arc::new(Notify::new()),
         }
     }
 
     pub fn start(&self) {
+        self.reconnect_req.store(false, Ordering::Relaxed);
         self.running.store(true, Ordering::Relaxed);
+        self.state_notify.notify_waiters();
     }
 
     pub fn stop(&self) {
+        self.reconnect_req.store(false, Ordering::Relaxed);
         self.running.store(false, Ordering::Relaxed);
         self.state.store(STATE_STOPPED, Ordering::Relaxed);
+        self.state_notify.notify_waiters();
+    }
+
+    /// Minta putus & sambung ulang segera (mis. setelah update token Dapodik).
+    pub fn reconnect(&self) {
+        if self.is_running() {
+            self.reconnect_req.store(true, Ordering::Relaxed);
+            self.state_notify.notify_waiters();
+        }
     }
 
     pub fn is_running(&self) -> bool {
@@ -87,12 +103,24 @@ fn build_ws_request(cfg: &Config) -> Result<Request<()>, String> {
 }
 
 /// Sambung sekali, sync Dapodik, lalu loop baca sampai close/error/stop.
-async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), String> {
-    let c = cfg.lock().unwrap().clone();
+/// Buka 1 sesi WS: kirim dapodik sync (jika dikonfigurasi), lalu terima toast.
+/// Return `Ok(())` bila berhenti karena diminta stop atau reconnect, `Err` bila error jaringan.
+async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Result<(), String> {
+    let c = match cfg.lock().unwrap().clone() {
+        Some(c) => c,
+        None => return Ok(()),
+    };
     let request = build_ws_request(&c)?;
-    let (ws_stream, response) = connect_async(request)
-        .await
-        .map_err(|e| format!("gagal connect WebSocket: {e}"))?;
+    let (ws_stream, response) = connect_async(request).await.map_err(|e| {
+        let msg = e.to_string();
+        if msg.contains("403") {
+            "Lisensi ditolak / dicabut (403) — klik Ganti License".to_string()
+        } else if msg.contains("401") {
+            "Token tidak valid (401) — klik Ganti License".to_string()
+        } else {
+            format!("gagal connect WebSocket: {msg}")
+        }
+    })?;
 
     // 101 Switching Protocols is the success code for WebSocket upgrade
     let status = response.status();
@@ -190,28 +218,60 @@ async fn connect_once(cfg: &Arc<Mutex<Config>>, ctl: &WsControl) -> Result<(), S
     }
 }
 
-/// Supervisor: sambung ulang selama `running` true; idle saat `running` false.
-/// Tidak berhenti sendiri (dihentikan pembuat task-nya saat app exit).
-pub async fn supervise(cfg: Arc<Mutex<Config>>, ctl: WsControl) {
+async fn wait_until_interrupted(ctl: &WsControl) {
+    loop {
+        if !ctl.is_running() || ctl.reconnect_req.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        ctl.state_notify.notified().await;
+    }
+}
+
+/// Supervisor: sambung ulang selama `running` true dan `cfg` terisi; idle saat
+/// `running` false atau belum aktivasi. Bereaksi instan saat `start()`/`stop()`/`reconnect()`.
+pub async fn supervise(cfg: Arc<Mutex<Option<Config>>>, ctl: WsControl) {
     let mut attempt = 0u32;
     loop {
-        if !ctl.is_running() {
+        let has_cfg = cfg.lock().unwrap().is_some();
+        if !ctl.is_running() || !has_cfg {
             ctl.state.store(STATE_STOPPED, Ordering::Relaxed);
-            sleep(Duration::from_millis(300)).await;
+            tokio::select! {
+                _ = sleep(Duration::from_millis(300)) => {}
+                _ = ctl.state_notify.notified() => {}
+            }
             attempt = 0;
             continue;
         }
+        ctl.reconnect_req.store(false, Ordering::Relaxed);
         ctl.state.store(STATE_CONNECTING, Ordering::Relaxed);
-        match connect_once(&cfg, &ctl).await {
-            Ok(()) => {
+        let outcome = tokio::select! {
+            res = connect_once(&cfg, &ctl) => Some(res),
+            _ = wait_until_interrupted(&ctl) => None,
+        };
+        match outcome {
+            None => {
+                if !ctl.is_running() {
+                    ctl.state.store(STATE_STOPPED, Ordering::Relaxed);
+                }
                 attempt = 0;
             }
-            Err(err) => {
+            Some(Ok(())) => {
+                attempt = 0;
+            }
+            Some(Err(err)) => {
+                if !ctl.is_running() {
+                    ctl.state.store(STATE_STOPPED, Ordering::Relaxed);
+                    attempt = 0;
+                    continue;
+                }
                 *ctl.last_error.lock().unwrap() = err.clone();
                 log("ws", &format!("error: {err}"));
                 let delay = backoff_delay(attempt);
                 log("ws", &format!("reconnect dalam {delay:?}"));
-                sleep(delay).await;
+                tokio::select! {
+                    _ = sleep(delay) => {}
+                    _ = ctl.state_notify.notified() => {}
+                }
                 attempt = attempt.saturating_add(1);
             }
         }

@@ -171,8 +171,10 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
 .app.is-collapsed .sidebar { width: 64px; }
 .app.is-collapsed .side-hide { display: none; }
 .app.is-collapsed .side-head { justify-content: center; padding: 12px; }
+.app.is-collapsed .side-head .brand-mark { display: none; }
 .app.is-collapsed .nav-item { justify-content: center; padding: 8px; }
 .app.is-collapsed .side-foot { justify-content: center; padding: 12px 8px; }
+.mobile-menu-btn { display: none; }
 
 .side-head {
   height: 56px;
@@ -717,6 +719,7 @@ code {
 @media (max-width: 780px) {
   .sidebar { position: fixed; left: 0; transform: translateX(-100%); transition: transform 0.2s ease; }
   .app.is-mobile-open .sidebar { transform: translateX(0); }
+  .mobile-menu-btn { display: inline-flex; }
   .main { padding: 18px 16px 32px; }
   .cmd-trigger { min-width: 0; flex: 1; }
   .form-grid { grid-template-columns: 1fr; }
@@ -760,6 +763,9 @@ code {
         <strong>Agent Connector</strong>
         <small>Admin Panel</small>
       </div>
+      <button id="btnSidebar" class="btn btn-ghost btn-icon" type="button" title="Toggle Sidebar">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+      </button>
     </div>
 
     <nav class="nav" aria-label="Navigasi">
@@ -799,10 +805,9 @@ code {
 
   <div class="content-wrap">
     <header class="header">
-      <button id="btnSidebar" class="btn btn-ghost btn-icon" type="button" title="Toggle Sidebar">
+      <button id="btnSidebarMobile" class="btn btn-ghost btn-icon mobile-menu-btn" type="button" title="Buka Menu">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
       </button>
-      <div class="header-sep"></div>
       <button id="btnCmd" class="cmd-trigger" type="button">
         <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <span>Search...</span>
@@ -1587,13 +1592,15 @@ code {
     showLogin();
   });
 
-  $('btnSidebar').addEventListener('click', function () {
+  function toggleSidebar() {
     if (window.innerWidth <= 780) {
       $('appView').classList.toggle('is-mobile-open');
     } else {
       $('appView').classList.toggle('is-collapsed');
     }
-  });
+  }
+  $('btnSidebar').addEventListener('click', toggleSidebar);
+  if ($('btnSidebarMobile')) $('btnSidebarMobile').addEventListener('click', toggleSidebar);
 
   $('btnCmd').addEventListener('click', openCmd);
   $('cmdInput').addEventListener('input', function () { renderCmd($('cmdInput').value); });

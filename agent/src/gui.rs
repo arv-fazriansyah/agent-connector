@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
-use tao::dpi::LogicalSize;
+use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Icon as WindowIcon, WindowBuilder};
@@ -139,19 +139,17 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     };
     let toggle_lbl = if initially_running { "Stop" } else { "Start" };
 
-    // Urutan Tray: Status -> Versi -> Start/Stop -> Buka Agent Connector -> Keluar
+    // Urutan Tray: Status -> Start/Stop -> Buka Agent Connector -> Keluar (vX.Y.Z)
     let item_status = IconMenuItem::new(status_lbl, true, make_status_menu_icon(status_kind), None);
-    let item_version = MenuItem::new(format!("Versi: v{CURRENT_VERSION}"), false, None);
     let item_toggle = MenuItem::new(toggle_lbl, true, None);
     let item_open = MenuItem::new("Buka Agent Connector", true, None);
-    let item_quit = MenuItem::new("Keluar", true, None);
+    let item_quit = MenuItem::new(format!("Keluar  (v{CURRENT_VERSION})"), true, None);
 
     let id_open = item_open.id().clone();
     let id_toggle = item_toggle.id().clone();
     let id_quit = item_quit.id().clone();
 
     let _ = menu.append(&item_status);
-    let _ = menu.append(&item_version);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_toggle);
     let _ = menu.append(&item_open);
@@ -350,6 +348,21 @@ fn handle_ipc(
     }
 }
 
+/// Posisikan jendela tepat di tengah monitor aktif/utama.
+fn center_window(window: &tao::window::Window) {
+    let monitor = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor());
+    if let Some(mon) = monitor {
+        let mon_pos = mon.position();
+        let mon_size = mon.size();
+        let win_size = window.outer_size();
+        let x = mon_pos.x + ((mon_size.width as i32 - win_size.width as i32) / 2).max(0);
+        let y = mon_pos.y + ((mon_size.height as i32 - win_size.height as i32) / 2).max(0);
+        window.set_outer_position(PhysicalPosition::new(x, y));
+    }
+}
+
 /// Jalankan event loop GUI WebView2 + System Tray di main thread.
 pub fn run_gui(
     shared_cfg: Arc<Mutex<Option<Config>>>,
@@ -370,13 +383,18 @@ pub fn run_gui(
 
     let window = WindowBuilder::new()
         .with_title(&title)
-        .with_inner_size(LogicalSize::new(396.0, 260.0))
+        .with_inner_size(LogicalSize::new(396.0, 276.0))
         .with_resizable(false)
         .with_maximizable(false)
-        .with_visible(!start_hidden)
+        .with_visible(false)
         .with_window_icon(win_icon)
         .build(&event_loop)
         .map_err(|e| format!("gagal membuat jendela: {e}"))?;
+
+    center_window(&window);
+    if !start_hidden {
+        window.set_visible(true);
+    }
 
     // Folder data WebView2 di %LOCALAPPDATA%\AgentConnector\webview2 (bukan folder install)
     let wv_data_dir = config::app_data_dir().map(|d| d.join("webview2"));
@@ -475,6 +493,7 @@ pub fn run_gui(
                 window.set_visible(false);
             }
             Event::UserEvent(UserEvent::ShowWindow) => {
+                center_window(&window);
                 window.set_visible(true);
                 window.set_minimized(false);
                 window.set_focus();

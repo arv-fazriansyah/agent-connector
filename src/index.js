@@ -556,7 +556,7 @@ export class ClientSession {
     );
   }
 
-  async webSocketClose(ws, code, reason, wasClean) {
+  async markOfflineIfLast(ws) {
     const attachment = ws.deserializeAttachment();
     if (attachment?.clientId && this.env?.CLIENTS) {
       const remaining = this.state.getWebSockets().filter((s) => s !== ws).length;
@@ -574,8 +574,15 @@ export class ClientSession {
     }
   }
 
+  async webSocketClose(ws, code, reason, wasClean) {
+    try { ws.close(code || 1000, reason || ''); } catch {}
+    await this.markOfflineIfLast(ws);
+  }
+
   async webSocketError(ws, error) {
     console.error('[DO] WebSocket error:', error);
+    try { ws.close(1011, 'error'); } catch {}
+    await this.markOfflineIfLast(ws);
   }
 }
 

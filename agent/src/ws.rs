@@ -212,6 +212,14 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
                     None => return Err("WebSocket closed by server".to_string()),
                 }
             }
+            _ = wait_until_interrupted(ctl) => {
+                let _ = tokio::time::timeout(
+                    Duration::from_millis(400),
+                    write.send(Message::Close(None)),
+                )
+                .await;
+                return Ok(());
+            }
             _ = poll.tick() => {
                 ticks += 1;
                 // Keep-alive Ping tiap ~60 detik
@@ -276,10 +284,7 @@ pub async fn supervise(cfg: Arc<Mutex<Option<Config>>>, ctl: WsControl) {
         }
         ctl.reconnect_req.store(false, Ordering::Relaxed);
         ctl.state.store(STATE_CONNECTING, Ordering::Relaxed);
-        let outcome = tokio::select! {
-            res = connect_once(&cfg, &ctl) => Some(res),
-            _ = wait_until_interrupted(&ctl) => None,
-        };
+        let outcome = Some(connect_once(&cfg, &ctl).await);
         match outcome {
             None => {
                 if !ctl.is_running() {

@@ -361,35 +361,35 @@ impl ConnectorApp {
             let gap = ui.spacing().item_spacing.x;
 
             let heading = if can_cancel { "Ganti License" } else { "Aktivasi Perangkat" };
-            ui.label(egui::RichText::new(heading).size(14.5).strong().color(COL_INK));
+            ui.label(egui::RichText::new(heading).size(14.0).strong().color(COL_INK));
             ui.label(
                 egui::RichText::new("Masukkan License atau Enroll Code dari Admin Panel.")
                     .size(11.5)
                     .color(COL_MUTED),
             );
-            ui.add_space(10.0);
+            ui.add_space(5.0);
 
             ui.label(egui::RichText::new("License / Enroll Code").size(11.5).strong().color(COL_INK));
             let text_w = (full_w - 16.0).max(120.0);
             ui.add(
                 egui::TextEdit::singleline(&mut self.license_input)
                     .desired_width(text_w)
-                    .min_size(egui::vec2(text_w, 30.0))
+                    .min_size(egui::vec2(text_w, 28.0))
                     .hint_text("pc-001.<token> atau kode enroll")
-                    .margin(egui::vec2(8.0, 6.0)),
+                    .margin(egui::vec2(8.0, 5.0)),
             );
 
-            ui.add_space(8.0);
+            ui.add_space(4.0);
             ui.label(egui::RichText::new("Token Dapodik (opsional)").size(11.5).strong().color(COL_INK));
             ui.add(
                 egui::TextEdit::singleline(&mut self.enroll_dapodik_input)
                     .desired_width(text_w)
-                    .min_size(egui::vec2(text_w, 30.0))
+                    .min_size(egui::vec2(text_w, 28.0))
                     .hint_text("Opsional")
-                    .margin(egui::vec2(8.0, 6.0)),
+                    .margin(egui::vec2(8.0, 5.0)),
             );
 
-            ui.add_space(14.0);
+            ui.add_space(8.0);
             let btn_label = if self.activating {
                 "Memproses..."
             } else if can_cancel {

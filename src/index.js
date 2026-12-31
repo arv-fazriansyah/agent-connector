@@ -473,12 +473,17 @@ export default {
         });
       }
 
+      const fresh = url.searchParams.get('fresh') === '1';
       const cache = caches?.default;
       const cacheKey = new Request(`${url.origin}/__cache/agent-latest/${encodeURIComponent(repo)}`);
-      if (cache) {
+      if (cache && !fresh) {
         try {
           const cached = await cache.match(cacheKey);
-          if (cached) return cached;
+          if (cached) {
+            return new Response(cached.body, {
+              headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+            });
+          }
         } catch {}
       }
 
@@ -531,13 +536,15 @@ export default {
           sha256: foundSha,
           source: 'github',
         });
-        const resp = new Response(payload, {
-          headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' },
-        });
         if (cache) {
-          ctx.waitUntil(cache.put(cacheKey, resp.clone()).catch(() => {}));
+          const cacheResp = new Response(payload, {
+            headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60' },
+          });
+          ctx.waitUntil(cache.put(cacheKey, cacheResp).catch(() => {}));
         }
-        return resp;
+        return new Response(payload, {
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        });
       } catch {
         return new Response(JSON.stringify({ ok: true, available: false }), {
           headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },

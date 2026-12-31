@@ -746,9 +746,9 @@ code {
     }, 15000);
   }
 
-  async function loadReleaseInfo() {
+  async function loadReleaseInfo(fresh) {
     try {
-      var r = await api('/agent/latest', { method: 'GET' });
+      var r = await api('/agent/latest' + (fresh ? '?fresh=1' : ''), { method: 'GET' });
       var badge = $('releaseBadge');
       var info = $('releaseInfo');
       if (r.available) {
@@ -983,7 +983,7 @@ code {
 
   $('btnCreate').addEventListener('click', createClient);
   $('btnSend').addEventListener('click', sendMsg);
-  $('btnRefresh').addEventListener('click', function () { loadClients(); loadReleaseInfo(); showToast('Data dimuat ulang.'); });
+  $('btnRefresh').addEventListener('click', function () { loadClients(); loadReleaseInfo(true); showToast('Data dimuat ulang.'); });
   $('btnRefreshClients').addEventListener('click', loadClients);
   $('clientsBody').addEventListener('click', onAction);
   if ($('btnTheme')) {

@@ -901,23 +901,27 @@ export default {
         }
         const { title, message, appId } = validated.value;
 
-        const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
-        const regJson = await regRes.json();
-        const clients = regJson.clients || [];
+        // Broadcast batch maks 40 client/request (aman dari batas 50 subrequest Free Tier Cloudflare)
+        let targetIds = [];
+        let skippedRevoked = 0;
+        if (Array.isArray(body?.client_ids) && body.client_ids.length > 0) {
+          targetIds = body.client_ids.map((x) => normalizeClientId(x)).filter(Boolean).slice(0, 40);
+        } else {
+          const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
+          const regJson = await regRes.json();
+          for (const c of (regJson.clients || [])) {
+            if (c.revoked) { skippedRevoked += 1; continue; }
+            targetIds.push(c.client_id);
+          }
+          targetIds = targetIds.slice(0, 40);
+        }
 
         let delivered = 0;
         let queued = 0;
-        let skippedRevoked = 0;
         let failed = 0;
         const results = [];
 
-        for (const c of clients) {
-          const clientId = c.client_id;
-          if (c.revoked) {
-            skippedRevoked += 1;
-            results.push({ client_id: clientId, ok: true, skipped: true, reason: 'revoked' });
-            continue;
-          }
+        for (const clientId of targetIds) {
           try {
             const stub = env.CLIENTS.getByName(clientId);
             const r = await stub.fetch(new Request(new URL('/internal/send', url.origin), {
@@ -939,7 +943,7 @@ export default {
         return jsonResponse({
           ok: true,
           broadcast: true,
-          total: clients.length,
+          total: targetIds.length,
           delivered,
           queued,
           skipped_revoked: skippedRevoked,
@@ -948,7 +952,7 @@ export default {
         });
       }
 
-      // POST /admin/api/update (picu check_update ke 1 client atau semua client online)
+      // POST /admin/api/update (picu check_update ke 1 client atau batch maks 40 client)
       if (request.method === 'POST' && url.pathname === '/admin/api/update') {
         let body = {};
         try { body = await request.json(); } catch {}
@@ -960,24 +964,32 @@ export default {
           const r = await stub.fetch(new Request(new URL('/internal/check-update', url.origin), { method: 'POST' }));
           return r;
         }
-        const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
-        const regJson = await regRes.json();
-        const clients = regJson.clients || [];
-        let sent = 0;
+        let targetIds = [];
         let skippedRevoked = 0;
-        for (const c of clients) {
-          if (c.revoked) { skippedRevoked += 1; continue; }
+        if (Array.isArray(body?.client_ids) && body.client_ids.length > 0) {
+          targetIds = body.client_ids.map((x) => normalizeClientId(x)).filter(Boolean).slice(0, 40);
+        } else {
+          const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
+          const regJson = await regRes.json();
+          for (const c of (regJson.clients || [])) {
+            if (c.revoked) { skippedRevoked += 1; continue; }
+            targetIds.push(c.client_id);
+          }
+          targetIds = targetIds.slice(0, 40);
+        }
+        let sent = 0;
+        for (const cid of targetIds) {
           try {
-            const stub = env.CLIENTS.getByName(c.client_id);
+            const stub = env.CLIENTS.getByName(cid);
             const r = await stub.fetch(new Request(new URL('/internal/check-update', url.origin), { method: 'POST' }));
             const j = await r.json();
             sent += j.sent || 0;
           } catch {}
         }
-        return jsonResponse({ ok: true, broadcast: true, total: clients.length, sent, skipped_revoked: skippedRevoked });
+        return jsonResponse({ ok: true, broadcast: true, total: targetIds.length, sent, skipped_revoked: skippedRevoked });
       }
 
-      // POST /admin/api/dapodik/pull (picu tarik Dapodik ke 1 client atau semua client)
+      // POST /admin/api/dapodik/pull (picu tarik Dapodik ke 1 client atau batch maks 40 client)
       if (request.method === 'POST' && url.pathname === '/admin/api/dapodik/pull') {
         let body = {};
         try { body = await request.json(); } catch {}
@@ -993,14 +1005,23 @@ export default {
             body: JSON.stringify({ trigger }),
           }));
         }
-        const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
-        const regJson = await regRes.json();
-        const clients = regJson.clients || [];
-        let sent = 0, queued = 0, skippedRevoked = 0;
-        for (const c of clients) {
-          if (c.revoked) { skippedRevoked += 1; continue; }
+        let targetIds = [];
+        let skippedRevoked = 0;
+        if (Array.isArray(body?.client_ids) && body.client_ids.length > 0) {
+          targetIds = body.client_ids.map((x) => normalizeClientId(x)).filter(Boolean).slice(0, 40);
+        } else {
+          const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
+          const regJson = await regRes.json();
+          for (const c of (regJson.clients || [])) {
+            if (c.revoked) { skippedRevoked += 1; continue; }
+            targetIds.push(c.client_id);
+          }
+          targetIds = targetIds.slice(0, 40);
+        }
+        let sent = 0, queued = 0;
+        for (const cid of targetIds) {
           try {
-            const stub = env.CLIENTS.getByName(c.client_id);
+            const stub = env.CLIENTS.getByName(cid);
             const r = await stub.fetch(new Request(new URL('/internal/dapodik-pull', url.origin), {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
@@ -1011,7 +1032,7 @@ export default {
             queued += j.queued || 0;
           } catch {}
         }
-        return jsonResponse({ ok: true, broadcast: true, total: clients.length, sent, queued, skipped_revoked: skippedRevoked });
+        return jsonResponse({ ok: true, broadcast: true, total: targetIds.length, sent, queued, skipped_revoked: skippedRevoked });
       }
 
       // GET /admin/api/dapodik/summary
@@ -1211,8 +1232,16 @@ export default {
       if (!VALID_ENDPOINTS.has(endpoint)) {
         return jsonResponse({ error: 'invalid_endpoint' }, 400);
       }
-      const res = await saveEndpointToD1(env.DAPODIK_DB, clientId, endpoint, body.data);
-      return jsonResponse({ ok: true, client_id: clientId, endpoint, count: res.count });
+      try {
+        const res = await saveEndpointToD1(env.DAPODIK_DB, clientId, endpoint, body.data);
+        return jsonResponse({ ok: true, client_id: clientId, endpoint, count: res.count, written: res.written });
+      } catch (e) {
+        const msg = String(e?.message || e);
+        if (/limit|quota|exceeded/i.test(msg)) {
+          return jsonResponse({ error: 'd1_quota_exceeded', detail: 'Kuota harian D1 tercapai, akan dicoba ulang otomatis.' }, 429);
+        }
+        return jsonResponse({ error: 'd1_write_failed', detail: msg }, 500);
+      }
     }
 
     // GET /api/dapodik/:resource (Bearer WEBHOOK_TOKEN atau Admin session + ETag 304 + Versioned Edge Cache)

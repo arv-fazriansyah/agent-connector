@@ -586,6 +586,17 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
   color: var(--primary-foreground);
 }
 
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.pager-btns { display: flex; align-items: center; gap: 6px; }
 .table-box {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1012,6 +1023,13 @@ code {
               <tbody id="clientsBody"><tr><td colspan="7" class="empty">Memuat data...</td></tr></tbody>
             </table>
           </div>
+          <div id="clientsPager" class="pager" hidden>
+            <span id="clientsPageInfo"></span>
+            <div class="pager-btns">
+              <button id="btnPrevPage" class="btn btn-xs" type="button">Sebelumnya</button>
+              <button id="btnNextPage" class="btn btn-xs" type="button">Berikutnya</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1203,6 +1221,8 @@ code {
   var currentView = 'dashboard';
   var toastTimer = null;
   var statusFilter = 'all';
+  var clientPage = 1;
+  var CLIENT_PAGE_SIZE = 50;
   var lastMintedToken = '';
   var lastPreviewData = null;
   var adminWs = null;
@@ -1400,7 +1420,12 @@ code {
       if (statusFilter === 'revoked') return !!c.revoked;
       return true;
     });
-    $('clientsBody').innerHTML = filtered.map(function (c) {
+    var totalPages = Math.max(1, Math.ceil(filtered.length / CLIENT_PAGE_SIZE));
+    if (clientPage > totalPages) clientPage = totalPages;
+    var start = (clientPage - 1) * CLIENT_PAGE_SIZE;
+    var pageItems = filtered.slice(start, start + CLIENT_PAGE_SIZE);
+
+    $('clientsBody').innerHTML = pageItems.map(function (c) {
       var id = esc(c.client_id);
       var dev = (c.device_id || '').trim();
       var devCell = dev
@@ -1423,6 +1448,37 @@ code {
         '</div></td>' +
       '</tr>';
     }).join('') || '<tr><td colspan="7" class="empty">Tidak ada client cocok.</td></tr>';
+
+    var pager = $('clientsPager');
+    if (pager) {
+      pager.hidden = filtered.length <= CLIENT_PAGE_SIZE;
+      $('clientsPageInfo').textContent = 'Menampilkan ' + (filtered.length ? (start + 1) : 0) + '–' + Math.min(filtered.length, start + pageItems.length) + ' dari ' + filtered.length + ' client (Hal ' + clientPage + '/' + totalPages + ')';
+      $('btnPrevPage').disabled = clientPage <= 1;
+      $('btnNextPage').disabled = clientPage >= totalPages;
+    }
+  }
+
+  /* Helper batching 40 client/request agar aman dari batas 50 subrequest Free Tier Cloudflare (bisa 1000+ client!) */
+  async function runBatched(path, basePayload, onStep) {
+    var activeIds = clientList.filter(function (c) { return !c.revoked; }).map(function (c) { return c.client_id; });
+    var skippedRevoked = clientList.length - activeIds.length;
+    var agg = { total: activeIds.length, delivered: 0, sent: 0, queued: 0, failed: 0, skipped_revoked: skippedRevoked };
+    var chunkSize = 40;
+    var totalChunks = Math.max(1, Math.ceil(activeIds.length / chunkSize));
+    for (var i = 0; i < activeIds.length; i += chunkSize) {
+      var batch = activeIds.slice(i, i + chunkSize);
+      var chunkIdx = Math.floor(i / chunkSize) + 1;
+      if (onStep) onStep(chunkIdx, totalChunks);
+      var r = await api(path, {
+        method: 'POST',
+        body: JSON.stringify(Object.assign({}, basePayload, { client_ids: batch }))
+      });
+      agg.delivered += r.delivered || 0;
+      agg.sent += r.sent || 0;
+      agg.queued += r.queued || 0;
+      agg.failed += r.failed || 0;
+    }
+    return agg;
   }
 
   async function loadClients() {
@@ -1481,14 +1537,17 @@ code {
     $('btnSend').disabled = true;
     try {
       var payload = { message: message, title: title || undefined, app_id: app_id || undefined };
-      if (client_id) payload.client_id = client_id;
-      var j = await api('/admin/api/send', { method: 'POST', body: JSON.stringify(payload) });
-      if (j.broadcast) {
-        $('sendResult').textContent = 'Broadcast: ' + j.delivered + ' terkirim, ' + j.queued + ' antre, ' + j.skipped_revoked + ' revoked.';
-        showToast('Broadcast selesai (' + j.total + ' client).', 'ok');
-      } else {
+      if (client_id) {
+        payload.client_id = client_id;
+        var j = await api('/admin/api/send', { method: 'POST', body: JSON.stringify(payload) });
         $('sendResult').textContent = 'Terkirim: ' + (j.delivered || 0) + ', antre: ' + (j.queued || 0);
         showToast('Notifikasi dikirim.', 'ok');
+      } else {
+        var agg = await runBatched('/admin/api/send', payload, function (cur, tot) {
+          $('sendResult').textContent = 'Mengirim batch ' + cur + '/' + tot + '...';
+        });
+        $('sendResult').textContent = 'Broadcast: ' + agg.delivered + ' terkirim, ' + agg.queued + ' antre, ' + agg.skipped_revoked + ' revoked.';
+        showToast('Broadcast selesai (' + agg.total + ' client).', 'ok');
       }
     } catch (e) {
       $('sendResult').textContent = 'Gagal: ' + e.message;
@@ -1541,8 +1600,8 @@ code {
     if ($('btnDapPullAll')) $('btnDapPullAll').disabled = true;
     if ($('btnSettingsPullAll')) $('btnSettingsPullAll').disabled = true;
     try {
-      var j = await api('/admin/api/dapodik/pull', { method: 'POST', body: JSON.stringify({ trigger: 'manual' }) });
-      showToast('Tarik Dapodik dipicu: ' + (j.sent || 0) + ' online, ' + (j.queued || 0) + ' antre offline.', 'ok');
+      var agg = await runBatched('/admin/api/dapodik/pull', { trigger: 'manual' });
+      showToast('Tarik Dapodik dipicu: ' + agg.sent + ' online, ' + agg.queued + ' antre offline.', 'ok');
     } catch (e) {
       showToast('Gagal memicu tarik data: ' + e.message, 'err');
     } finally {
@@ -1765,16 +1824,19 @@ code {
     try { await navigator.clipboard.writeText(lastMintedToken); showToast('Token disalin.', 'ok'); }
     catch (e) { showToast('Gagal menyalin token.', 'err'); }
   });
-  $('clientSearch').addEventListener('input', renderClients);
+  $('clientSearch').addEventListener('input', function () { clientPage = 1; renderClients(); });
   $('statusFilter').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-filter]');
     if (!btn) return;
     statusFilter = btn.getAttribute('data-filter') || 'all';
+    clientPage = 1;
     $('statusFilter').querySelectorAll('.filter-btn').forEach(function (b) {
       b.classList.toggle('is-active', b === btn);
     });
     renderClients();
   });
+  if ($('btnPrevPage')) $('btnPrevPage').addEventListener('click', function () { if (clientPage > 1) { clientPage -= 1; renderClients(); } });
+  if ($('btnNextPage')) $('btnNextPage').addEventListener('click', function () { clientPage += 1; renderClients(); });
   if ($('btnCheckRelease')) {
     $('btnCheckRelease').addEventListener('click', async function () {
       await loadReleaseInfo(true);
@@ -1784,8 +1846,8 @@ code {
   $('btnTriggerUpdate').addEventListener('click', async function () {
     $('btnTriggerUpdate').disabled = true;
     try {
-      var r = await api('/admin/api/update', { method: 'POST', body: '{}' });
-      showToast('Cek update dipicu ke ' + (r.sent || 0) + ' client online.', 'ok');
+      var agg = await runBatched('/admin/api/update', {});
+      showToast('Cek update dipicu ke ' + agg.sent + ' client online.', 'ok');
     } catch (e) {
       showToast('Gagal picu update: ' + e.message, 'err');
     } finally {

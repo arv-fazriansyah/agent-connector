@@ -339,6 +339,23 @@ fn launch_silent_installer(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Hapus file installer lama (`AgentConnector-Setup-*.exe`) di folder `updates/`
+/// agar disk user tidak menumpuk setelah auto-update selesai.
+pub fn cleanup_old_installers_in(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return; };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with("agentconnector-setup-") && lower.ends_with(".exe") {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
 /// Background loop: cek update 30 detik setelah startup, lalu tiap 6 jam atau
 /// segera saat `trigger` dipicu (dari WS `check_update` atau tombol GUI).
 /// Return `Some(version)` bila installer sudah dijalankan dan proses harus exit.
@@ -347,6 +364,12 @@ pub async fn supervise_updates(
     trigger: Arc<Notify>,
     last_status: Arc<Mutex<String>>,
 ) -> Option<String> {
+    // Tunggu sebentar agar proses installer yang baru selesai sempat menutup handle, lalu bersihkan sisa .exe
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    if let Some(dir) = updates_dir() {
+        cleanup_old_installers_in(&dir);
+    }
+
     // Tunggu startup selesai (WS & Dapodik sync jalan dulu) atau trigger cepat.
     tokio::select! {
         _ = tokio::time::sleep(STARTUP_CHECK_DELAY) => {}
@@ -417,6 +440,23 @@ mod tests {
         assert!(!is_newer_version("0.1.0", "0.1.0"));
         assert!(!is_newer_version("1.2.0", "1.1.9"));
         assert!(!is_newer_version("0.1.0", "bukan-versi"));
+    }
+
+    #[test]
+    fn cleanup_menghapus_installer_lama_saja() {
+        let dir = std::env::temp_dir().join(format!("ac_cleanup_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old_exe = dir.join("AgentConnector-Setup-1.0.0.exe");
+        let keep_json = dir.join("state.json");
+        fs::write(&old_exe, b"dummy").unwrap();
+        fs::write(&keep_json, b"{}").unwrap();
+
+        cleanup_old_installers_in(&dir);
+
+        assert!(!old_exe.exists());
+        assert!(keep_json.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -189,6 +189,11 @@ export class ClientSession {
       }
     }
 
+    // Tutup sesi WebSocket lama (zombie/stale) dari perangkat yang sama agar reconnect instan tanpa 409
+    for (const oldWs of this.state.getWebSockets()) {
+      try { oldWs.close(1000, 'replaced'); } catch {}
+    }
+
     const webSocketPair = new WebSocketPair();
     const [client, server] = Object.values(webSocketPair);
 
@@ -1356,7 +1361,7 @@ export default {
       // Dapatkan stub DO untuk client_id ini
       const stub = env.CLIENTS.getByName(clientId);
 
-      // Single-session / revoked / device-lock check
+      // Revoked & device-lock check (perangkat sama otomatis menggantikan sesi lama yang stale)
       const st = await stub.fetch(new Request(new URL('/internal/status', url.origin)));
       if (st.ok) {
         const sj = await st.json();
@@ -1365,9 +1370,6 @@ export default {
         }
         if (sj.device_id && (!reqDeviceId || sj.device_id !== reqDeviceId)) {
           return new Response('Device mismatch', { status: 403 });
-        }
-        if ((sj.connections || 0) > 0) {
-          return new Response('Already connected', { status: 409 });
         }
       }
 

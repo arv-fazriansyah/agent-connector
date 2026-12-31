@@ -135,6 +135,37 @@ begin
   end;
 end;
 
+procedure InitializeUninstallProgressForm;
+var
+  Pad, BtnW, BtnH, BtnY, HeaderH: Integer;
+begin
+  Pad := ScaleX(20);
+  HeaderH := ScaleY(56);
+  BtnW := ScaleX(84);
+  BtnH := ScaleY(28);
+
+  UninstallProgressForm.Caption := 'Uninstall Agent Connector';
+  UninstallProgressForm.ClientWidth := ScaleX(380);
+  UninstallProgressForm.ClientHeight := ScaleY(148);
+
+  UninstallProgressForm.MainPanel.SetBounds(0, 0, UninstallProgressForm.ClientWidth, HeaderH);
+  UninstallProgressForm.WizardSmallBitmapImage.Visible := False;
+  UninstallProgressForm.PageNameLabel.SetBounds(Pad, ScaleY(14), UninstallProgressForm.ClientWidth - Pad * 2, ScaleY(20));
+  UninstallProgressForm.PageNameLabel.Caption := 'Menghapus Agent Connector...';
+  UninstallProgressForm.PageDescriptionLabel.SetBounds(Pad, ScaleY(36), UninstallProgressForm.ClientWidth - Pad * 2, ScaleY(18));
+  UninstallProgressForm.PageDescriptionLabel.Caption := 'Mohon tunggu hingga proses selesai.';
+  UninstallProgressForm.Bevel1.Visible := False;
+
+  UninstallProgressForm.InnerNotebook.SetBounds(Pad, HeaderH + ScaleY(4), UninstallProgressForm.ClientWidth - Pad * 2, ScaleY(36));
+  UninstallProgressForm.StatusLabel.SetBounds(0, 0, UninstallProgressForm.InnerNotebook.Width, ScaleY(16));
+  UninstallProgressForm.ProgressBar.SetBounds(0, ScaleY(18), UninstallProgressForm.InnerNotebook.Width, ScaleY(16));
+
+  BtnY := UninstallProgressForm.ClientHeight - BtnH - ScaleY(12);
+  UninstallProgressForm.Bevel.SetBounds(0, BtnY - ScaleY(10), UninstallProgressForm.ClientWidth, ScaleY(1));
+  UninstallProgressForm.CancelButton.SetBounds(UninstallProgressForm.ClientWidth - Pad - BtnW, BtnY, BtnW, BtnH);
+  UninstallProgressForm.CancelButton.Caption := 'Batal';
+end;
+
 // Hentikan proses agent-connector.exe sebelum Inno Setup mengecek AppMutex / menimpa / menghapus file.
 procedure KillRunningAgent;
 var

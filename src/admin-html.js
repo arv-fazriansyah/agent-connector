@@ -608,9 +608,9 @@ code {
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Client ID</th><th>Versi</th><th>Source</th><th>Status</th><th>Revoked</th><th>Last Seen</th><th>Aksi</th></tr>
+              <tr><th>Client ID</th><th>Versi</th><th>Device</th><th>Source</th><th>Status</th><th>Revoked</th><th>Last Seen</th><th>Aksi</th></tr>
             </thead>
-            <tbody id="clientsBody"><tr><td colspan="7" class="empty">Belum dimuat.</td></tr></tbody>
+            <tbody id="clientsBody"><tr><td colspan="8" class="empty">Belum dimuat.</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -824,9 +824,14 @@ code {
     });
     var rows = filtered.map(function (c) {
       var id = esc(c.client_id);
+      var dev = (c.device_id || '').trim();
+      var devCell = dev
+        ? '<code title="' + esc(dev) + '">' + esc(dev.slice(0, 8)) + '</code>'
+        : '<span class="muted">belum</span>';
       return '<tr>' +
         '<td><code>' + id + '</code></td>' +
         '<td>' + versionCell(c) + '</td>' +
+        '<td>' + devCell + '</td>' +
         '<td>' + esc(c.source || '-') + '</td>' +
         '<td>' + statusPill(c) + '</td>' +
         '<td>' + (c.revoked ? '<span class="pill pill-bad">revoked</span>' : '<span class="muted">tidak</span>') + '</td>' +
@@ -834,13 +839,14 @@ code {
         '<td><div class="actions">' +
           '<button class="btn btn-sm" data-act="detail" data-id="' + id + '">Detail</button>' +
           '<button class="btn btn-sm" data-act="copyid" data-id="' + id + '">Pilih</button>' +
+          '<button class="btn btn-sm" data-act="reset-device" data-id="' + id + '"' + (dev ? '' : ' disabled') + '>Reset Device</button>' +
           '<button class="btn btn-sm" data-act="revoke" data-id="' + id + '">' + (c.revoked ? 'Unrevoke' : 'Revoke') + '</button>' +
           '<button class="btn btn-sm" data-act="clear" data-id="' + id + '">Clear</button>' +
           '<button class="btn btn-sm btn-danger" data-act="delete" data-id="' + id + '">Hapus</button>' +
         '</div></td>' +
       '</tr>';
     }).join('');
-    $('clientsBody').innerHTML = rows || '<tr><td colspan="7" class="empty">Belum ada client.</td></tr>';
+    $('clientsBody').innerHTML = rows || '<tr><td colspan="8" class="empty">Belum ada client.</td></tr>';
   }
 
   async function loadClients() {
@@ -921,6 +927,12 @@ code {
         var j = await api('/admin/api/clients/' + encodeURIComponent(id), { method: 'GET' });
         $('detailOut').textContent = JSON.stringify(j, null, 2);
         showToast('Detail dimuat: ' + id, 'ok');
+      }
+      if (act === 'reset-device') {
+        if (!confirm('Reset kunci perangkat untuk ' + id + '? Perangkat lama akan diputus dan perangkat baru bisa memakai lisensi ini.')) return;
+        await api('/admin/api/clients/' + encodeURIComponent(id) + '/reset-device', { method: 'POST', body: '{}' });
+        showToast('Kunci perangkat direset: ' + id, 'ok');
+        await loadClients();
       }
       if (act === 'revoke') {
         var isUnrevoke = btn.textContent.trim() === 'Unrevoke';

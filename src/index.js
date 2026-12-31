@@ -79,6 +79,9 @@ export class ClientSession {
     if (request.method === 'POST' && url.pathname === '/internal/admin/revoke') {
       return this.internalRevoke(request);
     }
+    if (request.method === 'POST' && url.pathname === '/internal/admin/reset-device') {
+      return this.internalResetDevice();
+    }
     if (url.pathname.startsWith('/internal/registry/')) {
       return this.handleRegistry(request, url);
     }
@@ -114,6 +117,25 @@ export class ClientSession {
     const clientId = this.getClientIdFromToken(token);
     if (!clientId) {
       return new Response('Invalid token', { status: 401 });
+    }
+
+    // Device-lock: kunci lisensi ke perangkat pertama (X-Device-Id)
+    const deviceId = (request.headers.get('x-device-id') || '').trim().slice(0, 64);
+    const sql = this.state.storage.sql;
+    if (sql) {
+      sql.exec(`CREATE TABLE IF NOT EXISTS client_flags (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )`);
+      const rows = sql.exec("SELECT value FROM client_flags WHERE key = 'device_id' LIMIT 1").toArray();
+      const boundDevice = rows && rows.length > 0 ? String(rows[0].value || '') : '';
+      if (boundDevice) {
+        if (!deviceId || boundDevice !== deviceId) {
+          return new Response('Device mismatch', { status: 403 });
+        }
+      } else if (deviceId) {
+        sql.exec("INSERT OR REPLACE INTO client_flags (key, value) VALUES ('device_id', ?)", deviceId);
+      }
     }
 
     const webSocketPair = new WebSocketPair();
@@ -211,16 +233,20 @@ export class ClientSession {
     const websockets = this.state.getWebSockets();
     const online = websockets.length > 0;
     let revoked = false;
+    let deviceId = '';
     const sql = this.state.storage.sql;
     if (sql) {
       sql.exec(`CREATE TABLE IF NOT EXISTS client_flags (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )`);
-      const rows = sql.exec("SELECT value FROM client_flags WHERE key = 'revoked' LIMIT 1").toArray();
-      revoked = rows && rows.length > 0 && rows[0].value === '1';
+      const rows = sql.exec("SELECT key, value FROM client_flags WHERE key IN ('revoked', 'device_id')").toArray();
+      for (const row of (rows || [])) {
+        if (row.key === 'revoked') revoked = row.value === '1';
+        if (row.key === 'device_id') deviceId = String(row.value || '');
+      }
     }
-    return new Response(JSON.stringify({ online, connections: websockets.length, revoked }), {
+    return new Response(JSON.stringify({ online, connections: websockets.length, revoked, device_id: deviceId }), {
       headers: { 'content-type': 'application/json' },
     });
   }
@@ -277,9 +303,28 @@ export class ClientSession {
       sql.exec('DELETE FROM pending');
       sql.exec(`CREATE TABLE IF NOT EXISTS dapodik_snapshot (slot INTEGER PRIMARY KEY CHECK (slot = 1), data TEXT NOT NULL, updated_at INTEGER NOT NULL)`);
       sql.exec('DELETE FROM dapodik_snapshot');
+      sql.exec("DELETE FROM client_flags WHERE key = 'device_id'");
     }
 
     return new Response(JSON.stringify({ ok: true, revoked: revoke, cleared: clear }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  async internalResetDevice() {
+    const sql = this.state.storage.sql;
+    if (!sql) return new Response(JSON.stringify({ ok: false, error: 'no_sql' }), { status: 500, headers: { 'content-type': 'application/json' } });
+
+    sql.exec(`CREATE TABLE IF NOT EXISTS client_flags (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )`);
+    sql.exec("DELETE FROM client_flags WHERE key = 'device_id'");
+    for (const ws of this.state.getWebSockets()) {
+      try { ws.close(1008, 'device_reset'); } catch {}
+    }
+
+    return new Response(JSON.stringify({ ok: true, reset: true }), {
       headers: { 'content-type': 'application/json' },
     });
   }
@@ -797,12 +842,12 @@ export default {
         const j = await r.json();
         const clients = [];
         for (const c of (j.clients || [])) {
-          let online = false, revoked = !!c.revoked;
+          let online = false, revoked = !!c.revoked, device_id = '';
           try {
             const st = await env.CLIENTS.getByName(c.client_id).fetch(new Request(new URL('/internal/status', url.origin)));
-            if (st.ok) { const sj = await st.json(); online = !!sj.online; revoked = !!sj.revoked; }
+            if (st.ok) { const sj = await st.json(); online = !!sj.online; revoked = !!sj.revoked; device_id = sj.device_id || ''; }
           } catch {}
-          clients.push({ ...c, revoked, online });
+          clients.push({ ...c, revoked, online, device_id });
         }
         return new Response(JSON.stringify({ ok: true, clients }), { headers: { 'content-type': 'application/json' } });
       }
@@ -818,7 +863,7 @@ export default {
       }
 
       // /admin/api/clients/:id...
-      const m = url.pathname.match(/^\/admin\/api\/clients\/([^/]+)(?:\/(revoke|clear))?$/);
+      const m = url.pathname.match(/^\/admin\/api\/clients\/([^/]+)(?:\/(revoke|clear|reset-device))?$/);
       if (m) {
         const clientId = normalizeClientId(decodeURIComponent(m[1]));
         const action = m[2] || '';
@@ -854,6 +899,14 @@ export default {
           const res = await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/admin/revoke', url.origin), {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ revoke: false, clear: true }),
+          }));
+          const j = await res.json();
+          return new Response(JSON.stringify({ ...j, client_id: clientId }), { status: res.status, headers: { 'content-type': 'application/json' } });
+        }
+
+        if (request.method === 'POST' && action === 'reset-device') {
+          const res = await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/admin/reset-device', url.origin), {
+            method: 'POST',
           }));
           const j = await res.json();
           return new Response(JSON.stringify({ ...j, client_id: clientId }), { status: res.status, headers: { 'content-type': 'application/json' } });
@@ -981,22 +1034,27 @@ export default {
       }
 
       const agentVersion = (headers.get('x-agent-version') || '').trim().slice(0, 32);
-      await registryUpsert(clientId, 'ws', true, agentVersion);
+      const reqDeviceId = (headers.get('x-device-id') || '').trim().slice(0, 64);
 
       // Dapatkan stub DO untuk client_id ini
       const stub = env.CLIENTS.getByName(clientId);
 
-      // Single-session / revoked check
+      // Single-session / revoked / device-lock check
       const st = await stub.fetch(new Request(new URL('/internal/status', url.origin)));
       if (st.ok) {
         const sj = await st.json();
         if (sj.revoked) {
           return new Response('Forbidden', { status: 403 });
         }
+        if (sj.device_id && (!reqDeviceId || sj.device_id !== reqDeviceId)) {
+          return new Response('Device mismatch', { status: 403 });
+        }
         if ((sj.connections || 0) > 0) {
           return new Response('Already connected', { status: 409 });
         }
       }
+
+      await registryUpsert(clientId, 'ws', true, agentVersion);
 
       // Proxy upgrade request ke DO
       return stub.fetch(request);

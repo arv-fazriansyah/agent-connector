@@ -89,6 +89,7 @@ fn build_ws_request(cfg: &Config) -> Result<Request<()>, String> {
     let mut request = ws_url_str.into_client_request().map_err(|e| format!("gagal build request: {e}"))?;
     request.headers_mut().insert("Authorization", format!("Bearer {}", cfg.client_token).parse().unwrap());
     request.headers_mut().insert("X-Agent-Version", crate::updater::CURRENT_VERSION.parse().unwrap());
+    request.headers_mut().insert("X-Device-Id", crate::winmod::machine_device_id().parse().unwrap());
     Ok(request)
 }
 
@@ -104,7 +105,7 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
     let (ws_stream, response) = connect_async(request).await.map_err(|e| {
         let msg = e.to_string();
         if msg.contains("403") {
-            "Lisensi ditolak / dicabut (403) — klik Ganti License".to_string()
+            "Lisensi ditolak / terkunci di PC lain (403) — reset di Admin atau Ganti License".to_string()
         } else if msg.contains("401") {
             "Token tidak valid (401) — klik Ganti License".to_string()
         } else {

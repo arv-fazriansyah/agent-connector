@@ -187,3 +187,60 @@ pub fn remove_autostart() -> Result<(), String> {
         Err("autostart hanya tersedia di Windows".to_string())
     }
 }
+
+/// Fingerprint stabil per perangkat Windows (SHA-256 dari `MachineGuid` registry, 32 hex).
+/// Dipakai header `X-Device-Id` agar 1 lisensi terkunci ke 1 PC.
+pub fn machine_device_id() -> String {
+    static CACHED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            let raw = read_machine_guid().unwrap_or_else(fallback_machine_seed);
+            let hash = crate::updater::sha256_bytes(format!("agent-connector-device:{raw}").as_bytes());
+            hash[..32].to_string()
+        })
+        .clone()
+}
+
+fn read_machine_guid() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
+        use winreg::RegKey;
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let key = hklm
+            .open_subkey_with_flags(r"SOFTWARE\Microsoft\Cryptography", KEY_READ | KEY_WOW64_64KEY)
+            .ok()?;
+        let guid: String = key.get_value("MachineGuid").ok()?;
+        let trimmed = guid.trim().to_string();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+fn fallback_machine_seed() -> String {
+    let comp = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let cpu = std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();
+    format!("{comp}|{user}|{cpu}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn machine_device_id_stabil_dan_32_hex() {
+        let a = machine_device_id();
+        let b = machine_device_id();
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+    }
+}

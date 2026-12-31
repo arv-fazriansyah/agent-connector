@@ -224,25 +224,25 @@
   .act-sub { font-size: 12px; color: var(--muted); margin-top: 2px; margin-bottom: 10px; }
   .field-group { margin-bottom: 8px; }
 
-  /* Floating tooltip toast */
+  /* Floating tooltip toast (center) */
   .toast {
     position: fixed;
     left: 50%;
-    bottom: 16px;
-    transform: translateX(-50%) translateY(8px);
+    top: 50%;
+    transform: translate(-50%, -50%) scale(0.95);
     background: rgba(15, 23, 42, 0.94);
     color: #ffffff;
-    padding: 6px 13px;
+    padding: 7px 14px;
     border-radius: 999px;
     font-size: 11.5px;
     font-weight: 500;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.18s ease, transform 0.18s ease;
+    transition: opacity 0.16s ease, transform 0.16s ease;
     max-width: calc(100% - 32px);
     white-space: nowrap;
     overflow: hidden;
@@ -250,7 +250,7 @@
   }
   .toast.show {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    transform: translate(-50%, -50%) scale(1);
   }
   .toast-dot {
     width: 7px;

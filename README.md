@@ -60,7 +60,7 @@ flowchart LR
 ## Panduan Instalasi untuk Pengguna (Windows)
 
 1. Unduh installer terbaru **`AgentConnector-Setup-<versi>.exe`** dari halaman [**Releases**](../../releases/latest).
-2. Klik dua kali installer tersebut — instalasi berjalan otomatis per-user (tanpa perlu hak Administrator) ke `%LOCALAPPDATA%\Programs\AgentConnector` dan membuat shortcut di Desktop & Start Menu.
+2. Klik dua kali installer tersebut — instalasi berjalan otomatis per-user (tanpa perlu hak Administrator) ke `%LOCALAPPDATA%\Programs\AgentConnector` dan membuat shortcut di Start Menu.
 3. Saat jendela **Agent Connector** terbuka pertama kali:
    - Masukkan **License Token** atau **Enroll Code** yang diberikan oleh Administrator.
    - *(Opsional)* Masukkan **Token WebService Dapodik** — bisa juga diisi atau diubah kapan saja di halaman utama.

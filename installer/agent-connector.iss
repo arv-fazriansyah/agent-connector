@@ -48,7 +48,6 @@ Source: "..\agent\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: igno
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"; IconFilename: "{sys}\shell32.dll"; IconIndex: 131
-Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 
 [Registry]
 ; Autostart per-user (headless) setiap Windows login.

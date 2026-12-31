@@ -806,6 +806,12 @@ code {
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
         <span class="side-hide">Data Dapodik</span>
       </button>
+
+      <div class="nav-group side-hide">Sistem</div>
+      <button class="nav-item" type="button" data-view="settings" title="Settings">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span class="side-hide">Settings</span>
+      </button>
     </nav>
 
     <div class="side-foot">
@@ -891,7 +897,7 @@ code {
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
               <div>
-                <h2 class="card-title">Overview Dapodik &amp; Rilis</h2>
+                <h2 class="card-title">Overview Dapodik</h2>
                 <p class="card-desc">Distribusi data Dapodik tersimpan di Cloudflare D1.</p>
               </div>
               <button class="btn btn-sm" type="button" data-goto="dapodik">Kelola</button>
@@ -901,14 +907,6 @@ code {
               <div class="bar-row"><div class="bar-meta"><span>Peserta Didik</span><strong id="ovSiswa">0</strong></div><div class="bar-track"><div id="barSiswa" class="bar-fill" style="width:0%"></div></div></div>
               <div class="bar-row"><div class="bar-meta"><span>Rombongan Belajar</span><strong id="ovRombel">0</strong></div><div class="bar-track"><div id="barRombel" class="bar-fill" style="width:0%"></div></div></div>
               <div class="bar-row"><div class="bar-meta"><span>PTK</span><strong id="ovPtk">0</strong></div><div class="bar-track"><div id="barPtk" class="bar-fill" style="width:0%"></div></div></div>
-            </div>
-            <div class="release-strip">
-              <div class="release-meta">
-                <strong>Auto-Update:</strong>
-                <span id="releaseBadge" class="badge badge-off">Memeriksa...</span>
-                <span id="releaseInfo" class="muted small"></span>
-              </div>
-              <button id="btnTriggerUpdate" class="btn btn-sm" type="button">Picu Update Semua</button>
             </div>
           </div>
 
@@ -1041,32 +1039,13 @@ code {
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Tarik Data &amp; Jadwal Otomatis</h2>
-              <p class="card-desc">Client online langsung menarik Dapodik; client offline otomatis menarik begitu online.</p>
-            </div>
-            <button id="btnDapPullAll" class="btn btn-primary btn-sm" type="button">Tarik Semua Client</button>
-          </div>
-          <div class="form-row">
-            <div class="field" style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:8px">
-              <input id="dapSchedEnabled" type="checkbox" style="width:16px;height:16px;cursor:pointer">
-              <label for="dapSchedEnabled" style="margin:0;cursor:pointer">Aktifkan Jadwal Otomatis</label>
-            </div>
-            <div class="field">
-              <label for="dapSchedHours">Jam Jadwal (WIB, pisah koma)</label>
-              <input id="dapSchedHours" type="text" placeholder="07:00,14:00" autocomplete="off">
-            </div>
-            <button id="btnSaveSched" class="btn btn-sm" type="button">Simpan Jadwal</button>
-          </div>
-          <div id="dapSchedInfo" class="result-line" style="margin-top:8px"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
               <h2 class="card-title">Preview Data D1</h2>
               <p class="card-desc">API integrasi: <code>GET /api/dapodik/{sekolah|peserta-didik|rombel|ptk|pengguna}</code></p>
             </div>
-            <button id="btnDapExport" class="btn btn-sm" type="button">Export JSON</button>
+            <div class="actions">
+              <button id="btnDapPullAll" class="btn btn-primary btn-sm" type="button">Tarik Semua Client</button>
+              <button id="btnDapExport" class="btn btn-sm" type="button">Export JSON</button>
+            </div>
           </div>
           <div class="toolbar">
             <div class="toolbar-left">
@@ -1107,6 +1086,50 @@ code {
               <tbody id="dapLogsBody"><tr><td colspan="5" class="empty">Belum ada riwayat.</td></tr></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section id="view-settings" class="view">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Auto-Update Agent</h2>
+              <p class="card-desc">Versi rilis terbaru dari GitHub Releases untuk silent auto-update semua client Windows.</p>
+            </div>
+            <div class="actions">
+              <button id="btnCheckRelease" class="btn btn-sm" type="button">Cek Rilis Terbaru</button>
+              <button id="btnTriggerUpdate" class="btn btn-primary btn-sm" type="button">Picu Update Semua Client</button>
+            </div>
+          </div>
+          <div class="release-strip" style="margin-top:0">
+            <div class="release-meta">
+              <span>Rilis Aktif:</span>
+              <span id="releaseBadge" class="badge badge-off">Memeriksa...</span>
+              <span id="releaseInfo" class="muted small"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Jadwal Tarik Dapodik Otomatis</h2>
+              <p class="card-desc">Cloudflare Cron mengecek jadwal setiap jam. Client offline akan menarik otomatis begitu kembali online.</p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field" style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:8px">
+              <input id="dapSchedEnabled" type="checkbox" style="width:16px;height:16px;cursor:pointer">
+              <label for="dapSchedEnabled" style="margin:0;cursor:pointer">Aktifkan Jadwal Otomatis</label>
+            </div>
+            <div class="field">
+              <label for="dapSchedHours">Jam Jadwal (WIB, pisah koma)</label>
+              <input id="dapSchedHours" type="text" placeholder="07:00,14:00" autocomplete="off">
+            </div>
+            <button id="btnSaveSched" class="btn btn-primary btn-sm" type="button">Simpan Jadwal</button>
+          </div>
+          <div id="dapSchedInfo" class="result-line" style="margin-top:10px"></div>
         </div>
       </section>
     </main>
@@ -1223,10 +1246,11 @@ code {
   }
 
   var TITLES = {
-    dashboard: ['Dashboard', 'Ringkasan client, auto-update, dan sinkronisasi Dapodik.'],
+    dashboard: ['Dashboard', 'Ringkasan client dan sinkronisasi Dapodik.'],
     clients: ['Clients', 'Kelola lisensi, device-lock, revoke, dan tarik data per client.'],
     send: ['Kirim Pesan', 'Kirim notifikasi desktop Windows ke 1 client atau broadcast.'],
-    dapodik: ['Data Dapodik', 'Tarik data Dapodik ke Cloudflare D1, atur jadwal WIB, dan preview tabel.']
+    dapodik: ['Data Dapodik', 'Tarik data Dapodik ke Cloudflare D1, preview tabel, dan riwayat sinkronisasi.'],
+    settings: ['Settings', 'Pengaturan auto-update agent dan jadwal penarikan Dapodik otomatis.']
   };
 
   function navigate(view) {
@@ -1246,6 +1270,7 @@ code {
     if (view === 'dashboard' || view === 'clients') loadClients();
     if (view === 'dashboard') loadDapodikSummary();
     if (view === 'dapodik') { loadDapodikSummary(); loadDapodikPreview(); }
+    if (view === 'settings') { loadReleaseInfo(true); loadDapodikSummary(); }
   }
 
   function statusBadge(c) {
@@ -1556,7 +1581,8 @@ code {
     { label: 'Buka Dashboard', hint: 'Halaman', run: function () { navigate('dashboard'); } },
     { label: 'Kelola Clients & Lisensi', hint: 'Halaman', run: function () { navigate('clients'); } },
     { label: 'Kirim Notifikasi Toast', hint: 'Halaman', run: function () { navigate('send'); } },
-    { label: 'Data Dapodik & Jadwal', hint: 'Halaman', run: function () { navigate('dapodik'); } },
+    { label: 'Data Dapodik', hint: 'Halaman', run: function () { navigate('dapodik'); } },
+    { label: 'Settings (Auto-Update & Jadwal)', hint: 'Halaman', run: function () { navigate('settings'); } },
     { label: 'Tarik Data Dapodik Semua Client', hint: 'Aksi', run: function () { pullAllDapodik(); } },
     { label: 'Picu Cek Update Semua Client', hint: 'Aksi', run: function () { $('btnTriggerUpdate').click(); } },
     { label: 'Ganti Tema Gelap / Terang', hint: 'Tampilan', run: function () { $('btnTheme').click(); } }
@@ -1677,6 +1703,12 @@ code {
     });
     renderClients();
   });
+  if ($('btnCheckRelease')) {
+    $('btnCheckRelease').addEventListener('click', async function () {
+      await loadReleaseInfo(true);
+      showToast('Info rilis terbaru dimuat ulang.');
+    });
+  }
   $('btnTriggerUpdate').addEventListener('click', async function () {
     $('btnTriggerUpdate').disabled = true;
     try {

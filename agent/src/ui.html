@@ -41,10 +41,13 @@
   }
   .card {
     flex: 1;
+    min-width: 0;
+    width: 100%;
+    overflow: hidden;
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 16px;
+    padding: 15px 16px;
     display: flex;
     flex-direction: column;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -120,8 +123,10 @@
   .dapodik-off { color: var(--muted); font-size: 12.5px; }
 
   .err-line {
-    margin-top: 6px;
-    font-size: 11.5px;
+    margin-top: 5px;
+    width: 100%;
+    min-width: 0;
+    font-size: 11px;
     color: var(--err);
     white-space: nowrap;
     overflow: hidden;
@@ -131,7 +136,8 @@
   .divider {
     height: 1px;
     background: var(--border);
-    margin: 12px 0;
+    margin: 10px 0;
+    flex-shrink: 0;
   }
 
   /* Forms */
@@ -204,7 +210,7 @@
   .btn-full { width: 100%; height: 34px; }
   .btn-save { flex-shrink: 0; min-width: 74px; }
 
-  .spacer { flex: 1; }
+  .spacer { flex: 1; min-height: 10px; }
 
   /* Activation view */
   .act-title { font-size: 15px; font-weight: 700; color: var(--ink); }
@@ -383,7 +389,10 @@
 
     var showErr = state.running && state.wsState !== 2 && !!state.lastError;
     $('errLine').classList.toggle('hidden', !showErr);
-    if (showErr) $('errLine').textContent = state.lastError;
+    if (showErr) {
+      $('errLine').textContent = state.lastError;
+      $('errLine').title = state.lastError;
+    }
 
     var btnT = $('btnToggle');
     if (state.running) {

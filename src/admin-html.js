@@ -995,7 +995,6 @@ code {
               <h2 class="card-title">Daftar Client</h2>
               <p class="card-desc">Kelola status realtime, versi agent, device-lock, dan tarik Dapodik per client.</p>
             </div>
-            <button id="btnRefreshClients" class="btn btn-sm" type="button">Refresh</button>
           </div>
           <div class="toolbar">
             <div class="toolbar-left">
@@ -1118,7 +1117,6 @@ code {
               <h2 class="card-title">Riwayat Sinkronisasi</h2>
               <p class="card-desc">30 log penarikan terakhir (disimpan 30 hari).</p>
             </div>
-            <button id="btnDapRefresh" class="btn btn-sm" type="button">Refresh</button>
           </div>
           <div class="table-box">
             <table>
@@ -1766,7 +1764,6 @@ code {
     loadDapodikSummary();
     showToast('Data dimuat ulang.');
   });
-  $('btnRefreshClients').addEventListener('click', loadClients);
   $('clientsBody').addEventListener('click', onAction);
   $('btnTheme').addEventListener('click', function () {
     var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -1808,7 +1805,6 @@ code {
   if ($('btnSettingsPullAll')) $('btnSettingsPullAll').addEventListener('click', pullAllDapodik);
   $('btnDapLoad').addEventListener('click', loadDapodikPreview);
   $('btnDapExport').addEventListener('click', exportDapodikJson);
-  $('btnDapRefresh').addEventListener('click', function () { loadDapodikSummary(); loadDapodikPreview(); });
   $('dapResSelect').addEventListener('change', loadDapodikPreview);
 
   (async function boot() {

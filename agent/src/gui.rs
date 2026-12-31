@@ -46,6 +46,7 @@ enum UserEvent {
 enum IpcCmd {
     Ready,
     Toggle,
+    Copy { text: String },
     SaveDapodik { token: String },
     Activate { license: String, dapodik_token: String },
 }
@@ -139,11 +140,12 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     };
     let toggle_lbl = if initially_running { "Stop" } else { "Start" };
 
-    // Urutan Tray: Status -> Start/Stop -> Buka Agent Connector -> Keluar (vX.Y.Z)
+    // Urutan Tray: Status -> Start/Stop -> Buka Agent Connector -> Keluar -> vX.Y.Z (abu-abu)
     let item_status = IconMenuItem::new(status_lbl, true, make_status_menu_icon(status_kind), None);
     let item_toggle = MenuItem::new(toggle_lbl, true, None);
     let item_open = MenuItem::new("Buka Agent Connector", true, None);
-    let item_quit = MenuItem::new(format!("Keluar  (v{CURRENT_VERSION})"), true, None);
+    let item_quit = MenuItem::new("Keluar", true, None);
+    let item_version = MenuItem::new(format!("v{CURRENT_VERSION}"), false, None);
 
     let id_open = item_open.id().clone();
     let id_toggle = item_toggle.id().clone();
@@ -155,6 +157,7 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     let _ = menu.append(&item_open);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
+    let _ = menu.append(&item_version);
 
     let tray = TrayIconBuilder::new()
         .with_tooltip(format!("Agent Connector v{CURRENT_VERSION}"))
@@ -231,6 +234,26 @@ fn handle_ipc(
     match cmd {
         IpcCmd::Ready => {
             let _ = proxy.send_event(UserEvent::PushState);
+        }
+        IpcCmd::Copy { text } => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return;
+            }
+            match winmod::copy_to_clipboard(trimmed) {
+                Ok(()) => {
+                    let _ = proxy.send_event(UserEvent::Toast(
+                        true,
+                        format!("Client ID '{trimmed}' disalin."),
+                    ));
+                }
+                Err(e) => {
+                    let _ = proxy.send_event(UserEvent::Toast(
+                        false,
+                        format!("Gagal menyalin: {e}"),
+                    ));
+                }
+            }
         }
         IpcCmd::Toggle => {
             if shared_cfg.lock().unwrap().is_none() {
@@ -312,6 +335,8 @@ fn handle_ipc(
                     };
                     if !dtok.is_empty() {
                         cfg.dapodik_token = dtok;
+                    } else if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
+                        cfg.dapodik_token = prev.dapodik_token.clone();
                     }
                     config::save_config(&cfg)?;
                     Ok(cfg)

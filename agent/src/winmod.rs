@@ -231,6 +231,64 @@ fn fallback_machine_seed() -> String {
     format!("{comp}|{user}|{cpu}")
 }
 
+/// Salin teks UTF-16 ke clipboard Windows via Win32 API (reliabel di luar secure context WebView2).
+pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn OpenClipboard(hWndNewOwner: isize) -> i32;
+            fn EmptyClipboard() -> i32;
+            fn SetClipboardData(uFormat: u32, hMem: *mut u8) -> *mut u8;
+            fn CloseClipboard() -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> *mut u8;
+            fn GlobalLock(hMem: *mut u8) -> *mut u8;
+            fn GlobalUnlock(hMem: *mut u8) -> i32;
+            fn GlobalFree(hMem: *mut u8) -> *mut u8;
+        }
+        const CF_UNICODETEXT: u32 = 13;
+        const GMEM_MOVEABLE: u32 = 0x0002;
+
+        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = wide.len() * std::mem::size_of::<u16>();
+
+        unsafe {
+            if OpenClipboard(0) == 0 {
+                return Err("gagal membuka clipboard".to_string());
+            }
+            let _ = EmptyClipboard();
+            let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if hmem.is_null() {
+                let _ = CloseClipboard();
+                return Err("gagal alokasi memori clipboard".to_string());
+            }
+            let ptr = GlobalLock(hmem);
+            if ptr.is_null() {
+                let _ = GlobalFree(hmem);
+                let _ = CloseClipboard();
+                return Err("gagal kunci memori clipboard".to_string());
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr() as *const u8, ptr, bytes);
+            let _ = GlobalUnlock(hmem);
+            if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+                let _ = GlobalFree(hmem);
+                let _ = CloseClipboard();
+                return Err("gagal menulis ke clipboard".to_string());
+            }
+            let _ = CloseClipboard();
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        Err("clipboard hanya didukung di Windows".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -65,6 +65,11 @@
   .info-label {
     color: var(--muted);
     font-size: 12.5px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .info-label::after {
+    content: ":";
   }
   .info-val {
     display: flex;
@@ -302,7 +307,7 @@
         <input id="licenseInput" type="text" placeholder="pc-001.&lt;token&gt; atau kode enroll" autocomplete="off">
       </div>
 
-      <div class="field-group">
+      <div id="actDapodikGroup" class="field-group">
         <label class="field-label" for="actDapodikInput">Token Dapodik (opsional)</label>
         <input id="actDapodikInput" type="text" placeholder="Opsional" autocomplete="off">
       </div>
@@ -352,6 +357,7 @@
     if (showAct) {
       var canCancel = changing && state.hasConfig;
       $('actTitle').textContent = canCancel ? 'Ganti License' : 'Aktivasi Perangkat';
+      $('actDapodikGroup').classList.toggle('hidden', canCancel);
       $('btnCancel').classList.toggle('hidden', !canCancel);
       $('btnActivate').disabled = activating;
       $('btnCancel').disabled = activating;
@@ -408,17 +414,13 @@
 
   $('btnCopy').addEventListener('click', function () {
     if (!state.clientId) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(state.clientId).then(function () {
-        showToast(true, "Client ID '" + state.clientId + "' disalin.");
-      }).catch(function () { showToast(false, 'Gagal menyalin Client ID.'); });
-    }
+    post({ cmd: 'copy', text: state.clientId });
   });
 
   $('btnChange').addEventListener('click', function () {
     changing = true;
     $('licenseInput').value = '';
-    $('actDapodikInput').value = $('dapodikInput').value || state.dapodikToken || '';
+    $('actDapodikInput').value = '';
     render();
     setTimeout(function () { $('licenseInput').focus(); }, 20);
   });

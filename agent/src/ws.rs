@@ -124,6 +124,22 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
     ctl.state.store(STATE_CONNECTED, Ordering::Relaxed);
     *ctl.last_error.lock().unwrap() = String::new();
 
+    // Saat baru online / reconnect, picu cek update otomatis (throttle maks 1x per 30 menit)
+    {
+        static LAST_RECONNECT_UPDATE: std::sync::OnceLock<Mutex<Option<std::time::Instant>>> =
+            std::sync::OnceLock::new();
+        let lock = LAST_RECONNECT_UPDATE.get_or_init(|| Mutex::new(None));
+        let mut guard = lock.lock().unwrap();
+        let should_check = match *guard {
+            None => true,
+            Some(prev) => prev.elapsed() >= Duration::from_secs(30 * 60),
+        };
+        if should_check {
+            *guard = Some(std::time::Instant::now());
+            ctl.update_trigger.notify_one();
+        }
+    }
+
     // Sync Dapodik sekali saat connect/reconnect (tanpa polling)
     if !c.dapodik_base_url.trim().is_empty() && !c.dapodik_token.trim().is_empty() {
         let base = c.dapodik_base_url.clone();

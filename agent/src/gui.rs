@@ -15,6 +15,8 @@ use serde::Deserialize;
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+#[cfg(windows)]
+use tao::platform::windows::WindowBuilderExtWindows;
 use tao::window::{Icon as WindowIcon, WindowBuilder};
 use tray_icon::menu::{Icon as MenuIcon, IconMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
@@ -401,16 +403,22 @@ pub fn run_gui(
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let win_icon = WindowIcon::from_rgba(rgba, w, h).ok();
+    let win_icon = WindowIcon::from_rgba(rgba.clone(), w, h).ok();
+    let taskbar_icon = WindowIcon::from_rgba(rgba, w, h).ok();
     let title = window_title();
 
-    let window = WindowBuilder::new()
+    let mut wb = WindowBuilder::new()
         .with_title(&title)
         .with_inner_size(LogicalSize::new(396.0, 276.0))
         .with_resizable(false)
         .with_maximizable(false)
         .with_visible(false)
-        .with_window_icon(win_icon)
+        .with_window_icon(win_icon);
+    #[cfg(windows)]
+    {
+        wb = wb.with_taskbar_icon(taskbar_icon);
+    }
+    let window = wb
         .build(&event_loop)
         .map_err(|e| format!("gagal membuat jendela: {e}"))?;
 

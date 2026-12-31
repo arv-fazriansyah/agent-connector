@@ -18,6 +18,8 @@ import {
   getSchedule,
   saveSchedule,
   markScheduleSlot,
+  deleteClientFromD1,
+  getClientDapodikStatus,
   getDapodikSummary,
   queryDapodikResource,
 } from './dapodik-db.js';
@@ -1002,9 +1004,11 @@ export default {
           const gj = await gr.json();
           const st = await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/status', url.origin)));
           const sj = st.ok ? await st.json() : {};
-          const dr = await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/dapodik/latest', url.origin)));
-          const dj = dr.ok ? await dr.json() : {};
-          return new Response(JSON.stringify({ ok: true, client: gj.client, status: sj, dapodik: { has_data: !!dj.data, updated_at: dj.updated_at || null } }), { headers: { 'content-type': 'application/json' } });
+          let dapodik = { has_data: false, updated_at: null };
+          if (env.DAPODIK_DB) {
+            try { dapodik = await getClientDapodikStatus(env.DAPODIK_DB, clientId); } catch {}
+          }
+          return new Response(JSON.stringify({ ok: true, client: gj.client, status: sj, dapodik }), { headers: { 'content-type': 'application/json' } });
         }
 
         if (request.method === 'POST' && action === 'revoke') {
@@ -1047,6 +1051,9 @@ export default {
               method: 'POST', headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ revoke: false, clear: true }),
             }));
+            if (env.DAPODIK_DB) {
+              try { await deleteClientFromD1(env.DAPODIK_DB, clientId); } catch {}
+            }
           }
           await registryStub().fetch(new Request(new URL('/internal/registry/delete', url.origin), {
             method: 'POST', headers: { 'content-type': 'application/json' },

@@ -336,6 +336,41 @@ export async function markScheduleSlot(db, dateSlot, now = Date.now()) {
     .run();
 }
 
+export async function deleteClientFromD1(db, clientId) {
+  await db.batch([
+    db.prepare('DELETE FROM dapodik_sekolah WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM dapodik_peserta_didik WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM dapodik_rombel WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM dapodik_ptk WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM dapodik_pengguna WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM dapodik_sync_logs WHERE client_id = ?').bind(clientId),
+  ]);
+}
+
+export async function getClientDapodikStatus(db, clientId) {
+  const [sek, pd, rb, ptk, log] = await Promise.all([
+    db.prepare('SELECT npsn, nama, updated_at FROM dapodik_sekolah WHERE client_id = ?').bind(clientId).first(),
+    db.prepare('SELECT COUNT(*) AS n FROM dapodik_peserta_didik WHERE client_id = ?').bind(clientId).first(),
+    db.prepare('SELECT COUNT(*) AS n FROM dapodik_rombel WHERE client_id = ?').bind(clientId).first(),
+    db.prepare('SELECT COUNT(*) AS n FROM dapodik_ptk WHERE client_id = ?').bind(clientId).first(),
+    db.prepare('SELECT status, synced_at FROM dapodik_sync_logs WHERE client_id = ? ORDER BY synced_at DESC LIMIT 1').bind(clientId).first(),
+  ]);
+  const counts = {
+    sekolah: sek ? 1 : 0,
+    peserta_didik: Number(pd?.n || 0),
+    rombel: Number(rb?.n || 0),
+    ptk: Number(ptk?.n || 0),
+  };
+  const hasData = counts.sekolah > 0 || counts.peserta_didik > 0 || counts.rombel > 0 || counts.ptk > 0;
+  return {
+    has_data: hasData,
+    sekolah: sek ? `${sek.nama} (${sek.npsn})` : null,
+    counts,
+    last_status: log?.status || null,
+    updated_at: log?.synced_at || sek?.updated_at || null,
+  };
+}
+
 export async function getDapodikSummary(db) {
   const [cSek, cPd, cRb, cPtk, cPg, schools, logs, schedule] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS n FROM dapodik_sekolah').first(),

@@ -127,19 +127,23 @@ curl -X POST "https://<worker-anda>.workers.dev/send" \
 
 ### Ambil Data Dapodik (Untuk Absensi, Rapor, dll.)
 ```bash
-# Daftar sekolah
+# Ambil SEMUA data 1 sekolah sekaligus berdasarkan NPSN (sekolah + siswa + rombel + PTK + pengguna)
+curl -H "Authorization: Bearer <WEBHOOK_TOKEN>" \
+  "https://<worker-anda>.workers.dev/api/dapodik/sekolah?npsn=20212345"
+
+# Daftar seluruh sekolah
 curl -H "Authorization: Bearer <WEBHOOK_TOKEN>" \
   "https://<worker-anda>.workers.dev/api/dapodik/sekolah"
 
-# Cari peserta didik berdasarkan client_id / NISN / nama
+# Filter peserta didik berdasarkan NPSN / client_id / NISN / nama
 curl -H "Authorization: Bearer <WEBHOOK_TOKEN>" \
-  "https://<worker-anda>.workers.dev/api/dapodik/peserta-didik?client_id=sdn-01-nusantara&q=budi&limit=50"
+  "https://<worker-anda>.workers.dev/api/dapodik/peserta-didik?npsn=20212345&q=budi&limit=50"
 
-# Endpoint lain yang tersedia:
-# GET /api/dapodik/rombel
-# GET /api/dapodik/ptk
-# GET /api/dapodik/pengguna
-# GET /api/dapodik/logs
+# Endpoint lain yang tersedia (semua mendukung filter ?npsn=... dan ?client_id=...):
+# GET /api/dapodik/rombel?npsn=20212345
+# GET /api/dapodik/ptk?npsn=20212345
+# GET /api/dapodik/pengguna?npsn=20212345
+# GET /api/dapodik/logs?npsn=20212345
 # GET /api/dapodik/summary
 ```
 Tambahkan query `?include_raw=1` jika membutuhkan seluruh field JSON asli dari WebService Dapodik.

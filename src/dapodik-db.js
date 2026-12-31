@@ -428,11 +428,64 @@ export async function getDapodikSummary(db) {
   };
 }
 
+export async function getSchoolBundleByNpsn(db, npsnRaw, includeRaw = false) {
+  const npsn = s(npsnRaw);
+  if (!npsn) return null;
+  const parseRaw = (rows) =>
+    (rows || []).map((row) => {
+      if (includeRaw && typeof row.raw_json === 'string') {
+        try { return { ...row, raw_json: JSON.parse(row.raw_json) }; } catch { return row; }
+      }
+      return row;
+    });
+
+  const sekCols = 'client_id, sekolah_id, npsn, nama, bentuk_pendidikan, status_sekolah, alamat, kecamatan, kabupaten, provinsi, updated_at' + (includeRaw ? ', raw_json' : '');
+  const sekRow = await db.prepare(`SELECT ${sekCols} FROM dapodik_sekolah WHERE npsn = ? LIMIT 1`).bind(npsn).first();
+  if (!sekRow) return null;
+
+  const cid = sekRow.client_id;
+  const pdCols = 'peserta_didik_id, registrasi_id, nisn, nipd, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, agama, rombongan_belajar_id, nama_rombel, tingkat_pendidikan, semester_id, updated_at' + (includeRaw ? ', raw_json' : '');
+  const rbCols = 'rombongan_belajar_id, nama, tingkat_pendidikan_id, semester_id, ptk_id, ptk_nama, kurikulum, jumlah_anggota, updated_at' + (includeRaw ? ', raw_json' : '');
+  const ptkCols = 'ptk_id, nuptk, nip, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, jenis_ptk, status_kepegawaian, email, updated_at' + (includeRaw ? ', raw_json' : '');
+  const pgCols = 'pengguna_id, username, nama, peran, ptk_id, peserta_didik_id, updated_at' + (includeRaw ? ', raw_json' : '');
+
+  const [pdRes, rbRes, ptkRes, pgRes] = await Promise.all([
+    db.prepare(`SELECT ${pdCols} FROM dapodik_peserta_didik WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
+    db.prepare(`SELECT ${rbCols} FROM dapodik_rombel WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
+    db.prepare(`SELECT ${ptkCols} FROM dapodik_ptk WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
+    db.prepare(`SELECT ${pgCols} FROM dapodik_pengguna WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
+  ]);
+
+  const sekolah = parseRaw([sekRow])[0];
+  const peserta_didik = parseRaw(pdRes?.results);
+  const rombel = parseRaw(rbRes?.results);
+  const ptk = parseRaw(ptkRes?.results);
+  const pengguna = parseRaw(pgRes?.results);
+
+  return {
+    ok: true,
+    npsn,
+    client_id: cid,
+    counts: {
+      peserta_didik: peserta_didik.length,
+      rombel: rombel.length,
+      ptk: ptk.length,
+      pengguna: pengguna.length,
+    },
+    sekolah,
+    peserta_didik,
+    rombel,
+    ptk,
+    pengguna,
+  };
+}
+
 /**
  * Query tabel relasional untuk API integrasi (absensi, rapor, Admin UI).
  */
 export async function queryDapodikResource(db, resource, params = {}) {
   const clientId = s(params.clientId);
+  const npsn = s(params.npsn);
   const q = s(params.q);
   const nisn = s(params.nisn);
   const rombelId = s(params.rombelId);
@@ -445,6 +498,15 @@ export async function queryDapodikResource(db, resource, params = {}) {
   if (clientId) {
     where.push('client_id = ?');
     binds.push(clientId);
+  }
+  if (npsn) {
+    if (resource === 'sekolah') {
+      where.push('npsn = ?');
+      binds.push(npsn);
+    } else {
+      where.push('client_id IN (SELECT client_id FROM dapodik_sekolah WHERE npsn = ?)');
+      binds.push(npsn);
+    }
   }
 
   let table = '';

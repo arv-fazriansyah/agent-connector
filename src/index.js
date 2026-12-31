@@ -20,6 +20,7 @@ import {
   markScheduleSlot,
   deleteClientFromD1,
   getClientDapodikStatus,
+  getSchoolBundleByNpsn,
   getDapodikSummary,
   queryDapodikResource,
 } from './dapodik-db.js';
@@ -1154,14 +1155,22 @@ export default {
         const summary = await getDapodikSummary(env.DAPODIK_DB);
         return jsonResponse({ ok: true, ...summary });
       }
+      const npsnParam = (url.searchParams.get('npsn') || '').trim();
+      const includeRaw = url.searchParams.get('include_raw') === '1';
+      if (resource === 'sekolah' && npsnParam) {
+        const bundle = await getSchoolBundleByNpsn(env.DAPODIK_DB, npsnParam, includeRaw);
+        if (!bundle) return jsonResponse({ ok: false, error: 'sekolah_not_found', npsn: npsnParam }, 404);
+        return jsonResponse(bundle);
+      }
       const data = await queryDapodikResource(env.DAPODIK_DB, resource, {
         clientId: url.searchParams.get('client_id') || '',
+        npsn: npsnParam,
         rombelId: url.searchParams.get('rombel_id') || '',
         nisn: url.searchParams.get('nisn') || '',
         q: url.searchParams.get('q') || '',
         limit: url.searchParams.get('limit') || '100',
         offset: url.searchParams.get('offset') || '0',
-        includeRaw: url.searchParams.get('include_raw') || '0',
+        includeRaw: includeRaw ? '1' : '0',
       });
       if (!data) return jsonResponse({ error: 'not_found' }, 404);
       return jsonResponse(data);

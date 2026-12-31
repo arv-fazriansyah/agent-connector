@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Connector</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --brand: #4f46e5;
+    --brand-hover: #4338ca;
+    --ok: #059669;
+    --ok-bg: #ecfdf5;
+    --warn: #d97706;
+    --warn-bg: #fffbeb;
+    --err: #dc2626;
+    --err-bg: #fef2f2;
+    --err-hover: #fee2e2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  .shell {
+    width: 100%;
+    height: 100%;
+    padding: 12px;
+    display: flex;
+  }
+  .card {
+    flex: 1;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .hidden { display: none !important; }
+
+  /* Key-value info rows */
+  .info-grid {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    row-gap: 8px;
+    column-gap: 10px;
+    align-items: center;
+  }
+  .info-label {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .info-val {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .mono {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Status pill */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .pill-ok { background: var(--ok-bg); color: var(--ok); }
+  .pill-warn { background: var(--warn-bg); color: var(--warn); }
+  .pill-off { background: var(--bg); color: var(--muted); }
+
+  /* Small chip buttons */
+  .chip-btn {
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+  }
+  .chip-btn.brand { color: var(--brand); }
+  .chip-btn.brand:hover { background: #eef2ff; border-color: #c7d2fe; }
+  .chip-btn.danger { color: var(--err); }
+  .chip-btn.danger:hover { background: var(--err-bg); border-color: #fecaca; }
+
+  .dapodik-ok { color: var(--ok); font-weight: 600; font-size: 12.5px; }
+  .dapodik-off { color: var(--muted); font-size: 12.5px; }
+
+  .err-line {
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--err);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 12px 0;
+  }
+
+  /* Forms */
+  .field-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 5px;
+    display: block;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  input[type="text"] {
+    flex: 1;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--ink);
+    background: #ffffff;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    user-select: text;
+  }
+  input[type="text"]:focus {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+  }
+  input[type="text"]::placeholder { color: #94a3b8; }
+
+  /* Buttons */
+  .btn {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--brand);
+    color: #ffffff;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
+  .btn-danger-outline {
+    background: var(--err-bg);
+    color: var(--err);
+    border-color: #fca5a5;
+  }
+  .btn-danger-outline:hover:not(:disabled) { background: var(--err-hover); border-color: var(--err); }
+  .btn-secondary {
+    background: var(--bg);
+    color: var(--ink);
+    border-color: var(--border);
+  }
+  .btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
+  .btn-full { width: 100%; height: 34px; }
+  .btn-save { flex-shrink: 0; min-width: 74px; }
+
+  .spacer { flex: 1; }
+
+  /* Activation view */
+  .act-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .act-sub { font-size: 12px; color: var(--muted); margin-top: 2px; margin-bottom: 12px; }
+  .field-group { margin-bottom: 10px; }
+
+  /* Floating tooltip toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%) translateY(8px);
+    background: rgba(15, 23, 42, 0.94);
+    color: #ffffff;
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    max-width: calc(100% - 32px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .toast-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .toast-dot.ok { background: #34d399; }
+  .toast-dot.err { background: #f87171; }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Dashboard View -->
+    <div id="viewDash" class="card hidden">
+      <div class="info-grid">
+        <div class="info-label">Status</div>
+        <div class="info-val">
+          <span id="statusPill" class="pill pill-off"><span class="pill-dot"></span><span id="statusText">Berhenti</span></span>
+        </div>
+
+        <div class="info-label">Client ID</div>
+        <div class="info-val">
+          <span id="clientIdText" class="mono">-</span>
+          <button id="btnCopy" class="chip-btn brand" type="button">Salin</button>
+          <button id="btnChange" class="chip-btn danger" type="button" title="Ganti License / Enroll Code">Ganti</button>
+        </div>
+
+        <div class="info-label">Dapodik</div>
+        <div class="info-val">
+          <span id="dapodikStatus" class="dapodik-off">Belum diset</span>
+        </div>
+      </div>
+
+      <div id="errLine" class="err-line hidden"></div>
+      <div class="divider"></div>
+
+      <label class="field-label" for="dapodikInput">Token Dapodik</label>
+      <div class="row">
+        <input id="dapodikInput" type="text" placeholder="Tempel token Dapodik..." autocomplete="off">
+        <button id="btnSaveDapodik" class="btn btn-primary btn-save" type="button">Simpan</button>
+      </div>
+
+      <div class="spacer"></div>
+
+      <button id="btnToggle" class="btn btn-full btn-primary" type="button">Mulai</button>
+    </div>
+
+    <!-- Activation / Change License View -->
+    <div id="viewAct" class="card hidden">
+      <div id="actTitle" class="act-title">Aktivasi Perangkat</div>
+      <div class="act-sub">Masukkan License atau Enroll Code dari Admin Panel.</div>
+
+      <div class="field-group">
+        <label class="field-label" for="licenseInput">License / Enroll Code</label>
+        <input id="licenseInput" type="text" placeholder="pc-001.&lt;token&gt; atau kode enroll" autocomplete="off">
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="actDapodikInput">Token Dapodik (opsional)</label>
+        <input id="actDapodikInput" type="text" placeholder="Opsional" autocomplete="off">
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="row">
+        <button id="btnActivate" class="btn btn-primary" style="flex:1;height:34px" type="button">Aktivasi &amp; Jalankan</button>
+        <button id="btnCancel" class="btn btn-secondary hidden" style="min-width:86px;height:34px" type="button">Batal</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">
+    <span id="toastDot" class="toast-dot ok"></span>
+    <span id="toastMsg"></span>
+  </div>
+
+<script>
+(function () {
+  var state = { hasConfig: false, running: false, wsState: 0, clientId: '', dapodikToken: '', lastError: '' };
+  var changing = false;
+  var activating = false;
+  var dapodikTouched = false;
+  var toastTimer = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+  function post(obj) {
+    if (window.ipc && window.ipc.postMessage) {
+      window.ipc.postMessage(JSON.stringify(obj));
+    }
+  }
+
+  function showToast(ok, msg) {
+    $('toastDot').className = 'toast-dot ' + (ok ? 'ok' : 'err');
+    $('toastMsg').textContent = msg;
+    $('toast').classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $('toast').classList.remove('show'); }, 2800);
+  }
+
+  function render() {
+    var showAct = changing || !state.hasConfig;
+    $('viewDash').classList.toggle('hidden', showAct);
+    $('viewAct').classList.toggle('hidden', !showAct);
+
+    if (showAct) {
+      var canCancel = changing && state.hasConfig;
+      $('actTitle').textContent = canCancel ? 'Ganti License' : 'Aktivasi Perangkat';
+      $('btnCancel').classList.toggle('hidden', !canCancel);
+      $('btnActivate').disabled = activating;
+      $('btnCancel').disabled = activating;
+      $('btnActivate').textContent = activating
+        ? 'Memproses...'
+        : (canCancel ? 'Simpan License' : 'Aktivasi & Jalankan');
+      return;
+    }
+
+    // Status pill
+    var pill = $('statusPill');
+    var stTxt = $('statusText');
+    if (!state.running) {
+      pill.className = 'pill pill-off';
+      stTxt.textContent = 'Berhenti';
+    } else if (state.wsState === 2) {
+      pill.className = 'pill pill-ok';
+      stTxt.textContent = 'Online';
+    } else if (state.wsState === 1) {
+      pill.className = 'pill pill-warn';
+      stTxt.textContent = 'Menghubungkan...';
+    } else {
+      pill.className = 'pill pill-off';
+      stTxt.textContent = 'Berhenti';
+    }
+
+    $('clientIdText').textContent = state.clientId || '-';
+    var hasDap = !!(state.dapodikToken && state.dapodikToken.trim());
+    $('dapodikStatus').className = hasDap ? 'dapodik-ok' : 'dapodik-off';
+    $('dapodikStatus').textContent = hasDap ? 'Token aktif' : 'Belum diset';
+
+    if (!dapodikTouched) {
+      $('dapodikInput').value = state.dapodikToken || '';
+    }
+
+    var showErr = state.running && state.wsState !== 2 && !!state.lastError;
+    $('errLine').classList.toggle('hidden', !showErr);
+    if (showErr) $('errLine').textContent = state.lastError;
+
+    var btnT = $('btnToggle');
+    if (state.running) {
+      btnT.className = 'btn btn-full btn-danger-outline';
+      btnT.textContent = 'Hentikan';
+    } else {
+      btnT.className = 'btn btn-full btn-primary';
+      btnT.textContent = 'Mulai';
+    }
+  }
+
+  $('dapodikInput').addEventListener('input', function () { dapodikTouched = true; });
+
+  $('btnCopy').addEventListener('click', function () {
+    if (!state.clientId) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(state.clientId).then(function () {
+        showToast(true, "Client ID '" + state.clientId + "' disalin.");
+      }).catch(function () { showToast(false, 'Gagal menyalin Client ID.'); });
+    }
+  });
+
+  $('btnChange').addEventListener('click', function () {
+    changing = true;
+    $('licenseInput').value = '';
+    $('actDapodikInput').value = $('dapodikInput').value || state.dapodikToken || '';
+    render();
+    setTimeout(function () { $('licenseInput').focus(); }, 20);
+  });
+
+  $('btnCancel').addEventListener('click', function () {
+    if (activating) return;
+    changing = false;
+    render();
+  });
+
+  $('btnSaveDapodik').addEventListener('click', function () {
+    dapodikTouched = false;
+    post({ cmd: 'save_dapodik', token: $('dapodikInput').value.trim() });
+  });
+
+  $('btnToggle').addEventListener('click', function () {
+    post({ cmd: 'toggle' });
+  });
+
+  $('btnActivate').addEventListener('click', function () {
+    var lic = $('licenseInput').value.trim();
+    if (!lic) { showToast(false, 'License / Enroll Code wajib diisi.'); return; }
+    activating = true;
+    render();
+    post({ cmd: 'activate', license: lic, dapodik_token: $('actDapodikInput').value.trim() });
+  });
+
+  $('licenseInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !activating) $('btnActivate').click();
+  });
+
+  window.__onState = function (next) {
+    state = next || state;
+    render();
+  };
+  window.__onToast = function (ok, msg) {
+    showToast(!!ok, String(msg || ''));
+  };
+  window.__onActivateDone = function (ok, msg) {
+    activating = false;
+    if (ok) {
+      changing = false;
+      dapodikTouched = false;
+    }
+    showToast(!!ok, String(msg || ''));
+    render();
+  };
+
+  post({ cmd: 'ready' });
+})();
+</script>
+</body>
+</html>

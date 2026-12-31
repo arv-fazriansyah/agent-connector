@@ -128,16 +128,16 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     let menu = Menu::new();
 
     let (status_lbl, status_kind) = if initially_running {
-        ("Status: Menghubungkan...", 1)
+        (format!("Status: Menghubungkan... (v{CURRENT_VERSION})"), 1)
     } else {
-        ("Status: Berhenti", 0)
+        (format!("Status: Berhenti (v{CURRENT_VERSION})"), 0)
     };
     let toggle_lbl = if initially_running { "Stop" } else { "Start" };
 
-    // IconMenuItem native 16x16 RGBA (centang hijau / bulat kuning / silang merah), klik no-op.
-    let item_status = IconMenuItem::new(status_lbl, true, make_status_menu_icon(status_kind), None);
-    let item_open = MenuItem::new("Buka Agent Connector", true, None);
+    // Urutan Tray: Status (dengan versi) -> Start/Stop -> Buka Agent Connector -> Keluar
+    let item_status = IconMenuItem::new(&status_lbl, true, make_status_menu_icon(status_kind), None);
     let item_toggle = MenuItem::new(toggle_lbl, true, None);
+    let item_open = MenuItem::new("Buka Agent Connector", true, None);
     let item_quit = MenuItem::new("Keluar", true, None);
 
     let id_open = item_open.id().clone();
@@ -146,8 +146,8 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
 
     let _ = menu.append(&item_status);
     let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&item_open);
     let _ = menu.append(&item_toggle);
+    let _ = menu.append(&item_open);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
 
@@ -168,19 +168,31 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     })
 }
 
-/// Sinkronkan label & ikon status native (centang hijau / silang merah) + Start/Stop di Tray.
+/// Sinkronkan label & ikon status native (centang hijau / silang merah) + versi + Start/Stop di Tray.
 fn sync_tray_state(bundle: &TrayBundle, running: bool, ws_state: u8) {
     let (status_txt, kind, tip) = if !running {
-        ("Status: Berhenti", 0, format!("Agent Connector v{CURRENT_VERSION} — Berhenti"))
+        (
+            format!("Status: Berhenti (v{CURRENT_VERSION})"),
+            0,
+            format!("Agent Connector v{CURRENT_VERSION} — Berhenti"),
+        )
     } else {
         match ws_state {
-            STATE_CONNECTED => ("Status: Online", 2, format!("Agent Connector v{CURRENT_VERSION} — Online")),
+            STATE_CONNECTED => (
+                format!("Status: Online (v{CURRENT_VERSION})"),
+                2,
+                format!("Agent Connector v{CURRENT_VERSION} — Online"),
+            ),
             STATE_CONNECTING => (
-                "Status: Menghubungkan...",
+                format!("Status: Menghubungkan... (v{CURRENT_VERSION})"),
                 1,
                 format!("Agent Connector v{CURRENT_VERSION} — Menghubungkan..."),
             ),
-            _ => ("Status: Berhenti", 0, format!("Agent Connector v{CURRENT_VERSION} — Berhenti")),
+            _ => (
+                format!("Status: Berhenti (v{CURRENT_VERSION})"),
+                0,
+                format!("Agent Connector v{CURRENT_VERSION} — Berhenti"),
+            ),
         }
     };
     bundle.item_status.set_text(status_txt);
@@ -204,6 +216,7 @@ struct ConnectorApp {
     _update_status: Arc<Mutex<String>>,
     quitting: Arc<AtomicBool>,
     worker_url_override: Option<String>,
+    hide_on_first_frame: bool,
 
     // Form aktivasi / ganti license
     changing_license: bool,
@@ -224,6 +237,7 @@ impl ConnectorApp {
         update_status: Arc<Mutex<String>>,
         quitting: Arc<AtomicBool>,
         worker_url_override: Option<String>,
+        start_hidden: bool,
     ) -> Self {
         let initial_dapodik = shared_cfg
             .lock()
@@ -238,6 +252,7 @@ impl ConnectorApp {
             _update_status: update_status,
             quitting,
             worker_url_override,
+            hide_on_first_frame: start_hidden,
             changing_license: false,
             license_input: String::new(),
             enroll_dapodik_input: String::new(),
@@ -557,6 +572,12 @@ impl ConnectorApp {
 
 impl eframe::App for ConnectorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.hide_on_first_frame {
+            self.hide_on_first_frame = false;
+            winmod::hide_window_by_title(&window_title());
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
         self.poll_activation();
 
         // Intersep tombol X: sembunyikan ke System Tray via Win32 SW_HIDE kecuali pilih Keluar.
@@ -768,6 +789,7 @@ pub fn run_gui(
                 update_status,
                 quitting,
                 worker_url_override,
+                start_hidden,
             )))
         }),
     )

@@ -88,6 +88,7 @@ fn build_ws_request(cfg: &Config) -> Result<Request<()>, String> {
     let ws_url_str = crate::config::ws_url(&cfg.worker_url)?;
     let mut request = ws_url_str.into_client_request().map_err(|e| format!("gagal build request: {e}"))?;
     request.headers_mut().insert("Authorization", format!("Bearer {}", cfg.client_token).parse().unwrap());
+    request.headers_mut().insert("X-Agent-Version", crate::updater::CURRENT_VERSION.parse().unwrap());
     Ok(request)
 }
 
@@ -299,6 +300,10 @@ mod tests {
         assert_eq!(
             request.headers().get("authorization").unwrap(),
             &format!("Bearer pc-001.{sig}")
+        );
+        assert_eq!(
+            request.headers().get("x-agent-version").unwrap(),
+            crate::updater::CURRENT_VERSION
         );
     }
 

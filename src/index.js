@@ -291,8 +291,12 @@ export class ClientSession {
       source TEXT NOT NULL,
       revoked INTEGER NOT NULL DEFAULT 0,
       last_seen_at INTEGER,
-      note TEXT NOT NULL DEFAULT ''
+      note TEXT NOT NULL DEFAULT '',
+      agent_version TEXT NOT NULL DEFAULT ''
     )`);
+    try {
+      sql.exec("ALTER TABLE clients ADD COLUMN agent_version TEXT NOT NULL DEFAULT ''");
+    } catch {}
   }
 
   async handleRegistry(request, url) {
@@ -305,29 +309,34 @@ export class ClientSession {
       const clientId = typeof body.client_id === 'string' ? body.client_id : '';
       if (!clientId) return new Response(JSON.stringify({ error: 'invalid_client_id' }), { status: 400, headers: { 'content-type': 'application/json' } });
       const source = typeof body.source === 'string' ? body.source : 'unknown';
+      const agentVersion = typeof body.agent_version === 'string' ? body.agent_version.trim().slice(0, 32) : '';
       const now = Date.now();
       const lastSeen = typeof body.last_seen_at === 'number' ? body.last_seen_at : (body.touch_last_seen ? now : null);
-      const existing = sql.exec('SELECT client_id, created_at, note FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
+      const existing = sql.exec('SELECT client_id, created_at, note, agent_version FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
       if (!existing || existing.length === 0) {
-        sql.exec('INSERT INTO clients (client_id, created_at, source, revoked, last_seen_at, note) VALUES (?, ?, ?, 0, ?, ?)', clientId, now, source, lastSeen, '');
+        sql.exec(
+          'INSERT INTO clients (client_id, created_at, source, revoked, last_seen_at, note, agent_version) VALUES (?, ?, ?, 0, ?, ?, ?)',
+          clientId, now, source, lastSeen, '', agentVersion,
+        );
       } else {
+        const nextVer = agentVersion || existing[0].agent_version || '';
         if (lastSeen !== null) {
-          sql.exec('UPDATE clients SET source = ?, last_seen_at = ? WHERE client_id = ?', source, lastSeen, clientId);
+          sql.exec('UPDATE clients SET source = ?, last_seen_at = ?, agent_version = ? WHERE client_id = ?', source, lastSeen, nextVer, clientId);
         } else {
-          sql.exec('UPDATE clients SET source = ? WHERE client_id = ?', source, clientId);
+          sql.exec('UPDATE clients SET source = ?, agent_version = ? WHERE client_id = ?', source, nextVer, clientId);
         }
       }
       return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
     }
 
     if (request.method === 'GET' && url.pathname === '/internal/registry/list') {
-      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note FROM clients ORDER BY created_at DESC').toArray();
+      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note, agent_version FROM clients ORDER BY created_at DESC').toArray();
       return new Response(JSON.stringify({ ok: true, clients: rows || [] }), { headers: { 'content-type': 'application/json' } });
     }
 
     if (request.method === 'GET' && url.pathname === '/internal/registry/get') {
       const clientId = url.searchParams.get('client_id') || '';
-      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
+      const rows = sql.exec('SELECT client_id, created_at, source, revoked, last_seen_at, note, agent_version FROM clients WHERE client_id = ? LIMIT 1', clientId).toArray();
       const client = rows && rows[0] ? rows[0] : null;
       return new Response(JSON.stringify({ ok: true, client }), { headers: { 'content-type': 'application/json' } });
     }
@@ -422,11 +431,17 @@ export default {
     };
 
     const registryStub = () => env.CLIENTS.getByName('__registry__');
-    const registryUpsert = async (clientId, source, touchLastSeen=false) => {
+    const registryUpsert = async (clientId, source, touchLastSeen=false, agentVersion='') => {
       try {
         await registryStub().fetch(new Request(new URL('/internal/registry/upsert', url.origin), {
           method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ client_id: clientId, source, touch_last_seen: touchLastSeen, last_seen_at: touchLastSeen ? Date.now() : undefined }),
+          body: JSON.stringify({
+            client_id: clientId,
+            source,
+            touch_last_seen: touchLastSeen,
+            last_seen_at: touchLastSeen ? Date.now() : undefined,
+            agent_version: agentVersion || undefined,
+          }),
         }));
       } catch {}
     };
@@ -958,7 +973,8 @@ export default {
         return new Response('Invalid token', { status: 401 });
       }
 
-      await registryUpsert(clientId, 'ws', true);
+      const agentVersion = (headers.get('x-agent-version') || '').trim().slice(0, 32);
+      await registryUpsert(clientId, 'ws', true, agentVersion);
 
       // Dapatkan stub DO untuk client_id ini
       const stub = env.CLIENTS.getByName(clientId);

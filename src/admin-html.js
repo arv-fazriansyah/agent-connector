@@ -559,8 +559,8 @@ code {
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Client ID</th><th>Status</th><th>Last Seen</th></tr></thead>
-            <tbody id="dashClientsBody"><tr><td colspan="3" class="empty">Belum ada data.</td></tr></tbody>
+            <thead><tr><th>Client ID</th><th>Versi</th><th>Status</th><th>Last Seen</th></tr></thead>
+            <tbody id="dashClientsBody"><tr><td colspan="4" class="empty">Belum ada data.</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -608,9 +608,9 @@ code {
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Client ID</th><th>Source</th><th>Status</th><th>Revoked</th><th>Last Seen</th><th>Aksi</th></tr>
+              <tr><th>Client ID</th><th>Versi</th><th>Source</th><th>Status</th><th>Revoked</th><th>Last Seen</th><th>Aksi</th></tr>
             </thead>
-            <tbody id="clientsBody"><tr><td colspan="6" class="empty">Belum dimuat.</td></tr></tbody>
+            <tbody id="clientsBody"><tr><td colspan="7" class="empty">Belum dimuat.</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -801,11 +801,16 @@ code {
     $('statRevoked').textContent = revoked;
   }
 
+  function versionCell(c) {
+    var v = (c.agent_version || '').trim();
+    return v ? '<code>v' + esc(v.replace(/^v/i, '')) + '</code>' : '<span class="muted">-</span>';
+  }
+
   function renderDashboard() {
     var rows = clientList.slice(0, 5).map(function (c) {
-      return '<tr><td><code>' + esc(c.client_id) + '</code></td><td>' + statusPill(c) + '</td><td class="muted">' + esc(fmtTime(c.last_seen_at)) + '</td></tr>';
+      return '<tr><td><code>' + esc(c.client_id) + '</code></td><td>' + versionCell(c) + '</td><td>' + statusPill(c) + '</td><td class="muted">' + esc(fmtTime(c.last_seen_at)) + '</td></tr>';
     }).join('');
-    $('dashClientsBody').innerHTML = rows || '<tr><td colspan="3" class="empty">Belum ada client.</td></tr>';
+    $('dashClientsBody').innerHTML = rows || '<tr><td colspan="4" class="empty">Belum ada client.</td></tr>';
   }
 
   function renderClients() {
@@ -821,6 +826,7 @@ code {
       var id = esc(c.client_id);
       return '<tr>' +
         '<td><code>' + id + '</code></td>' +
+        '<td>' + versionCell(c) + '</td>' +
         '<td>' + esc(c.source || '-') + '</td>' +
         '<td>' + statusPill(c) + '</td>' +
         '<td>' + (c.revoked ? '<span class="pill pill-bad">revoked</span>' : '<span class="muted">tidak</span>') + '</td>' +
@@ -834,7 +840,7 @@ code {
         '</div></td>' +
       '</tr>';
     }).join('');
-    $('clientsBody').innerHTML = rows || '<tr><td colspan="6" class="empty">Belum ada client.</td></tr>';
+    $('clientsBody').innerHTML = rows || '<tr><td colspan="7" class="empty">Belum ada client.</td></tr>';
   }
 
   async function loadClients() {

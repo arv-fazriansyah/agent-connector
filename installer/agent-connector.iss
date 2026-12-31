@@ -57,10 +57,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "NotifDoAgent"; Flags: deletevalue
 
 [Run]
-; Install pertama (belum ada client.json): buka layar aktivasi/menu interaktif.
+; Install pertama interaktif (belum ada client.json dan bukan silent update): buka layar aktivasi.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: NeedsFirstSetup
-; Upgrade / sudah teraktivasi: langsung jalankan daemon di background.
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--daemon"; Flags: nowait runhidden; Check: HasExistingConfig
+; Upgrade / silent auto-update / sudah teraktivasi: langsung jalankan --daemon di System Tray tanpa buka jendela.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--daemon"; Flags: nowait runhidden; Check: ShouldRunDaemon
 
 [Code]
 function HasExistingConfig: Boolean;
@@ -72,7 +72,12 @@ end;
 
 function NeedsFirstSetup: Boolean;
 begin
-  Result := not HasExistingConfig;
+  Result := (not HasExistingConfig) and (not WizardSilent);
+end;
+
+function ShouldRunDaemon: Boolean;
+begin
+  Result := HasExistingConfig or WizardSilent;
 end;
 
 // Hentikan proses agent-connector.exe sebelum Inno Setup mengecek AppMutex / menimpa / menghapus file.

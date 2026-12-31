@@ -1224,12 +1224,17 @@ code {
     setTimeout(function () { $('loginPass').focus(); }, 0);
   }
 
+  function getHashView() {
+    var h = (location.hash || '').replace(/^#/, '').trim();
+    return TITLES[h] ? h : 'dashboard';
+  }
+
   function showApp(username) {
     $('loginView').hidden = true;
     $('appView').hidden = false;
     $('userName').textContent = username || 'admin';
     $('userAvatar').textContent = (username || 'A').charAt(0).toUpperCase();
-    navigate('dashboard');
+    navigate(getHashView());
     loadClients();
     loadReleaseInfo();
     loadDapodikSummary();
@@ -1254,7 +1259,11 @@ code {
   };
 
   function navigate(view) {
+    if (!TITLES[view]) view = 'dashboard';
     currentView = view;
+    if (location.hash !== '#' + view) {
+      try { history.replaceState(null, '', '#' + view); } catch (e) { location.hash = view; }
+    }
     $('appView').classList.remove('is-mobile-open');
     var items = document.querySelectorAll('.nav-item[data-view]');
     for (var i = 0; i < items.length; i++) {

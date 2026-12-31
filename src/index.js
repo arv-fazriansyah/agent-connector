@@ -1146,7 +1146,7 @@ export default {
 
     // GET /api/dapodik/:resource (Bearer WEBHOOK_TOKEN atau Admin session — siap integrasi absensi/rapor)
     if (request.method === 'GET' && url.pathname.startsWith('/api/dapodik/')) {
-      const authed = hasWebhookBearer() || !!(await requireAdmin());
+      const authed = hasWebhookBearer() || !!(await getAdminSession());
       if (!authed) return jsonResponse({ error: 'unauthorized' }, 401);
       if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
       const resource = url.pathname.slice('/api/dapodik/'.length).replace(/\/+$/, '');

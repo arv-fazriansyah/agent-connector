@@ -818,7 +818,7 @@ code {
     var data;
     try { data = JSON.parse(txt); } catch (e) { data = { raw: txt }; }
     if (!res.ok) {
-      var err = new Error(data.error || data.detail || ('HTTP ' + res.status));
+      var err = new Error(data.detail || data.error || ('HTTP ' + res.status));
       err.status = res.status;
       err.data = data;
       throw err;

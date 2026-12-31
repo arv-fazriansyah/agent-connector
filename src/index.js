@@ -973,11 +973,18 @@ export default {
         return new Response(JSON.stringify({ ok: true, clients }), { headers: { 'content-type': 'application/json' } });
       }
 
-      // POST /admin/api/clients (create/mint)
+      // POST /admin/api/clients (create/mint — tolak jika client_id sudah terdaftar)
       if (request.method === 'POST' && url.pathname === '/admin/api/clients') {
         let body; try { body = await request.json(); } catch { return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400, headers: { 'content-type': 'application/json' } }); }
         const clientId = normalizeClientId(body?.client_id);
         if (!clientId) return new Response(JSON.stringify({ error: 'invalid_client_id' }), { status: 400, headers: { 'content-type': 'application/json' } });
+        const existingRes = await registryStub().fetch(new Request(new URL('/internal/registry/get?client_id=' + encodeURIComponent(clientId), url.origin)));
+        if (existingRes.ok) {
+          const existingJson = await existingRes.json();
+          if (existingJson && existingJson.client) {
+            return jsonResponse({ error: 'client_already_exists', detail: `Client ID "${clientId}" sudah terdaftar.` }, 409);
+          }
+        }
         const signed = await signClientToken(env.AGENT_SECRET, clientId);
         await registryUpsert(clientId, 'admin', false);
         return new Response(JSON.stringify({ ok: true, client_id: clientId, token: signed }), { headers: { 'content-type': 'application/json' } });

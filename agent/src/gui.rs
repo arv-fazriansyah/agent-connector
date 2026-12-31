@@ -140,12 +140,11 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
     };
     let toggle_lbl = if initially_running { "Stop" } else { "Start" };
 
-    // Urutan Tray: Status -> Start/Stop -> Buka Agent Connector -> Keluar -> vX.Y.Z (abu-abu)
+    // Urutan Tray: Status -> Open -> Start/Stop -> Exit
     let item_status = IconMenuItem::new(status_lbl, true, make_status_menu_icon(status_kind), None);
+    let item_open = MenuItem::new("Open", true, None);
     let item_toggle = MenuItem::new(toggle_lbl, true, None);
-    let item_open = MenuItem::new("Buka Agent Connector", true, None);
-    let item_quit = MenuItem::new("Keluar", true, None);
-    let item_version = MenuItem::new(format!("v{CURRENT_VERSION}"), false, None);
+    let item_quit = MenuItem::new("Exit", true, None);
 
     let id_open = item_open.id().clone();
     let id_toggle = item_toggle.id().clone();
@@ -153,11 +152,10 @@ fn create_tray(rgba: &[u8], w: u32, h: u32, initially_running: bool) -> Option<T
 
     let _ = menu.append(&item_status);
     let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&item_toggle);
     let _ = menu.append(&item_open);
+    let _ = menu.append(&item_toggle);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
-    let _ = menu.append(&item_version);
 
     let tray = TrayIconBuilder::new()
         .with_tooltip(format!("Agent Connector v{CURRENT_VERSION}"))

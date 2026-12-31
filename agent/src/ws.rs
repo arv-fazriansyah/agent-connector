@@ -140,23 +140,9 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
         }
     }
 
-    // Sync Dapodik sekali saat connect/reconnect (tanpa polling)
+    // Sync Dapodik sekali saat connect/reconnect di background (HTTP upload ke D1, tidak blokir toast)
     if !c.dapodik_base_url.trim().is_empty() && !c.dapodik_token.trim().is_empty() {
-        let base = c.dapodik_base_url.clone();
-        let token = c.dapodik_token.clone();
-        let sync_result = tokio::task::spawn_blocking(move || crate::dapodik::fetch_snapshot(&base, &token)).await;
-        match sync_result {
-            Ok(Ok(snapshot)) => {
-                let msg = serde_json::json!({ "type": "dapodik_sync", "data": snapshot });
-                if let Err(e) = write.send(Message::Text(msg.to_string().into())).await {
-                    log("dapodik", &format!("gagal kirim sync: {e}"));
-                } else {
-                    log("dapodik", "snapshot terkirim");
-                }
-            }
-            Ok(Err(e)) => log("dapodik", &e),
-            Err(e) => log("dapodik", &format!("task error: {e}")),
-        }
+        spawn_dapodik_sync(c.clone(), "connect".to_string());
     }
 
     // Poller untuk deteksi stop + keep-alive Ping tiap 60 detik.
@@ -168,10 +154,25 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
                 match msg {
                     Some(Ok(Message::Text(text))) => {
                         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                            if v.get("type").and_then(|t| t.as_str()) == Some("check_update") {
-                                log("updater", "perintah check_update diterima");
-                                ctl.update_trigger.notify_one();
-                                continue;
+                            match v.get("type").and_then(|t| t.as_str()) {
+                                Some("check_update") => {
+                                    log("updater", "perintah check_update diterima");
+                                    ctl.update_trigger.notify_one();
+                                    continue;
+                                }
+                                Some("dapodik_pull") => {
+                                    let trigger = v
+                                        .get("trigger")
+                                        .and_then(|t| t.as_str())
+                                        .unwrap_or("manual")
+                                        .to_string();
+                                    log("dapodik", &format!("perintah dapodik_pull diterima (trigger={trigger})"));
+                                    if let Some(latest_cfg) = cfg.lock().unwrap().clone() {
+                                        spawn_dapodik_sync(latest_cfg, trigger);
+                                    }
+                                    continue;
+                                }
+                                _ => {}
                             }
                         }
                         match parse_notification(&text) {
@@ -223,6 +224,21 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
             }
         }
     }
+}
+
+fn spawn_dapodik_sync(cfg: Config, trigger: String) {
+    static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+    if IN_FLIGHT.swap(true, Ordering::SeqCst) {
+        log("dapodik", "sync masih berjalan, permintaan duplikat dilewati");
+        return;
+    }
+    tokio::task::spawn_blocking(move || {
+        match crate::dapodik::sync_all_to_server(&cfg, &trigger) {
+            Ok(info) => log("dapodik", &format!("sync selesai ({info})")),
+            Err(e) => log("dapodik", &format!("sync gagal: {e}")),
+        }
+        IN_FLIGHT.store(false, Ordering::SeqCst);
+    });
 }
 
 async fn wait_until_interrupted(ctl: &WsControl) {

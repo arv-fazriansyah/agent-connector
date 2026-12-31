@@ -10,6 +10,17 @@ import {
   parseCookies,
   safeEqualStrings,
 } from './admin-auth.js';
+import {
+  VALID_ENDPOINTS,
+  currentWibSlot,
+  saveEndpointToD1,
+  recordSyncLog,
+  getSchedule,
+  saveSchedule,
+  markScheduleSlot,
+  getDapodikSummary,
+  queryDapodikResource,
+} from './dapodik-db.js';
 
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
@@ -70,6 +81,9 @@ export class ClientSession {
     if (request.method === 'POST' && url.pathname === '/internal/check-update') {
       return this.internalCheckUpdate();
     }
+    if (request.method === 'POST' && url.pathname === '/internal/dapodik-pull') {
+      return this.internalDapodikPull(request);
+    }
     if (request.method === 'GET' && url.pathname === '/internal/status') {
       return this.internalStatus();
     }
@@ -104,6 +118,34 @@ export class ClientSession {
     return new Response(JSON.stringify({ ok: true, sent }), {
       headers: { 'content-type': 'application/json' },
     });
+  }
+
+  async internalDapodikPull(request) {
+    let body = {};
+    try { body = await request.json(); } catch {}
+    const trigger = typeof body?.trigger === 'string' ? body.trigger : 'manual';
+    const sockets = this.state.getWebSockets();
+    if (sockets.length > 0) {
+      let sent = 0;
+      const msg = JSON.stringify({ type: 'dapodik_pull', trigger });
+      for (const ws of sockets) {
+        try {
+          ws.send(msg);
+          sent += 1;
+        } catch {}
+      }
+      return jsonResponse({ ok: true, sent, queued: 0 });
+    }
+    const sql = this.state.storage.sql;
+    if (sql) {
+      sql.exec(`CREATE TABLE IF NOT EXISTS client_flags (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )`);
+      sql.exec("INSERT OR REPLACE INTO client_flags (key, value) VALUES ('pending_dapodik_pull', ?)", trigger);
+      return jsonResponse({ ok: true, sent: 0, queued: 1 });
+    }
+    return jsonResponse({ ok: false, error: 'client_offline' }, 503);
   }
 
   handleWebSocketUpgrade(request) {
@@ -165,11 +207,24 @@ export class ClientSession {
       queued_at INTEGER NOT NULL
     )`);
     const rows = sql.exec('SELECT payload, queued_at FROM pending LIMIT 1').toArray();
-    if (!rows || rows.length === 0) return;
-    const row = rows[0];
-    sql.exec('DELETE FROM pending');
-    if (isPendingFresh(row.queued_at, Date.now(), PENDING_TTL_MS)) {
-      server.send(row.payload);
+    if (rows && rows.length > 0) {
+      const row = rows[0];
+      sql.exec('DELETE FROM pending');
+      if (isPendingFresh(row.queued_at, Date.now(), PENDING_TTL_MS)) {
+        server.send(row.payload);
+      }
+    }
+    sql.exec(`CREATE TABLE IF NOT EXISTS client_flags (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )`);
+    const pullRows = sql.exec("SELECT value FROM client_flags WHERE key = 'pending_dapodik_pull' LIMIT 1").toArray();
+    if (pullRows && pullRows.length > 0) {
+      const trigger = String(pullRows[0].value || 'manual');
+      sql.exec("DELETE FROM client_flags WHERE key = 'pending_dapodik_pull'");
+      try {
+        server.send(JSON.stringify({ type: 'dapodik_pull', trigger }));
+      } catch {}
     }
   }
 
@@ -836,6 +891,72 @@ export default {
         return jsonResponse({ ok: true, broadcast: true, total: clients.length, sent, skipped_revoked: skippedRevoked });
       }
 
+      // POST /admin/api/dapodik/pull (picu tarik Dapodik ke 1 client atau semua client)
+      if (request.method === 'POST' && url.pathname === '/admin/api/dapodik/pull') {
+        let body = {};
+        try { body = await request.json(); } catch {}
+        const trigger = typeof body?.trigger === 'string' ? body.trigger : 'manual';
+        const rawClientId = typeof body?.client_id === 'string' ? body.client_id.trim() : '';
+        if (rawClientId) {
+          const id = normalizeClientId(rawClientId);
+          if (!id) return jsonResponse({ error: 'invalid_client_id' }, 400);
+          const stub = env.CLIENTS.getByName(id);
+          return stub.fetch(new Request(new URL('/internal/dapodik-pull', url.origin), {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ trigger }),
+          }));
+        }
+        const regRes = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
+        const regJson = await regRes.json();
+        const clients = regJson.clients || [];
+        let sent = 0, queued = 0, skippedRevoked = 0;
+        for (const c of clients) {
+          if (c.revoked) { skippedRevoked += 1; continue; }
+          try {
+            const stub = env.CLIENTS.getByName(c.client_id);
+            const r = await stub.fetch(new Request(new URL('/internal/dapodik-pull', url.origin), {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ trigger }),
+            }));
+            const j = await r.json();
+            sent += j.sent || 0;
+            queued += j.queued || 0;
+          } catch {}
+        }
+        return jsonResponse({ ok: true, broadcast: true, total: clients.length, sent, queued, skipped_revoked: skippedRevoked });
+      }
+
+      // GET /admin/api/dapodik/summary
+      if (request.method === 'GET' && url.pathname === '/admin/api/dapodik/summary') {
+        if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
+        const summary = await getDapodikSummary(env.DAPODIK_DB);
+        return jsonResponse({ ok: true, ...summary });
+      }
+
+      // GET / POST /admin/api/dapodik/schedule
+      if (url.pathname === '/admin/api/dapodik/schedule') {
+        if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
+        if (request.method === 'GET') {
+          const schedule = await getSchedule(env.DAPODIK_DB);
+          return jsonResponse({ ok: true, schedule });
+        }
+        if (request.method === 'POST') {
+          let body = {};
+          try { body = await request.json(); } catch { return jsonResponse({ error: 'invalid_json' }, 400); }
+          try {
+            const schedule = await saveSchedule(env.DAPODIK_DB, {
+              enabled: !!body.enabled,
+              hoursWib: typeof body.hours_wib === 'string' ? body.hours_wib : '',
+            });
+            return jsonResponse({ ok: true, schedule });
+          } catch (e) {
+            return jsonResponse({ error: 'invalid_schedule', detail: String(e?.message || e) }, 400);
+          }
+        }
+      }
+
       // GET /admin/api/clients
       if (request.method === 'GET' && url.pathname === '/admin/api/clients') {
         const r = await registryStub().fetch(new Request(new URL('/internal/registry/list', url.origin)));
@@ -965,6 +1086,71 @@ export default {
         }));
       } catch {}
       return new Response(JSON.stringify({ ...j, client_id: clientId }), { status: res.status, headers: { 'content-type': 'application/json' } });
+    }
+
+    // POST /agent/dapodik/upload: upload data Dapodik per endpoint dari agent via HTTP (aman > 1 MB)
+    if (request.method === 'POST' && url.pathname === '/agent/dapodik/upload') {
+      if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
+      const auth = headers.get('authorization');
+      const token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : null;
+      if (!token) return jsonResponse({ error: 'unauthorized' }, 401);
+
+      const clientId = await verifyClientToken(token, env.AGENT_SECRET);
+      if (!clientId) return jsonResponse({ error: 'invalid_token' }, 401);
+
+      const reqDeviceId = (headers.get('x-device-id') || '').trim().slice(0, 64);
+      const stub = env.CLIENTS.getByName(clientId);
+      const st = await stub.fetch(new Request(new URL('/internal/status', url.origin)));
+      if (st.ok) {
+        const sj = await st.json();
+        if (sj.revoked) return jsonResponse({ error: 'revoked' }, 403);
+        if (sj.device_id && (!reqDeviceId || sj.device_id !== reqDeviceId)) {
+          return jsonResponse({ error: 'device_mismatch' }, 403);
+        }
+      }
+
+      let body;
+      try { body = await request.json(); } catch { return jsonResponse({ error: 'invalid_json' }, 400); }
+
+      if (body && body.finish === true) {
+        await recordSyncLog(env.DAPODIK_DB, clientId, {
+          trigger: typeof body.trigger === 'string' ? body.trigger : 'manual',
+          status: typeof body.status === 'string' ? body.status : 'ok',
+          counts: body.counts && typeof body.counts === 'object' ? body.counts : {},
+          errors: Array.isArray(body.errors) ? body.errors : [],
+        });
+        return jsonResponse({ ok: true, logged: true, client_id: clientId });
+      }
+
+      const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : '';
+      if (!VALID_ENDPOINTS.has(endpoint)) {
+        return jsonResponse({ error: 'invalid_endpoint' }, 400);
+      }
+      const res = await saveEndpointToD1(env.DAPODIK_DB, clientId, endpoint, body.data);
+      return jsonResponse({ ok: true, client_id: clientId, endpoint, count: res.count });
+    }
+
+    // GET /api/dapodik/:resource (Bearer WEBHOOK_TOKEN atau Admin session — siap integrasi absensi/rapor)
+    if (request.method === 'GET' && url.pathname.startsWith('/api/dapodik/')) {
+      const authed = hasWebhookBearer() || !!(await requireAdmin());
+      if (!authed) return jsonResponse({ error: 'unauthorized' }, 401);
+      if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
+      const resource = url.pathname.slice('/api/dapodik/'.length).replace(/\/+$/, '');
+      if (resource === 'summary') {
+        const summary = await getDapodikSummary(env.DAPODIK_DB);
+        return jsonResponse({ ok: true, ...summary });
+      }
+      const data = await queryDapodikResource(env.DAPODIK_DB, resource, {
+        clientId: url.searchParams.get('client_id') || '',
+        rombelId: url.searchParams.get('rombel_id') || '',
+        nisn: url.searchParams.get('nisn') || '',
+        q: url.searchParams.get('q') || '',
+        limit: url.searchParams.get('limit') || '100',
+        offset: url.searchParams.get('offset') || '0',
+        includeRaw: url.searchParams.get('include_raw') || '0',
+      });
+      if (!data) return jsonResponse({ error: 'not_found' }, 404);
+      return jsonResponse(data);
     }
 
     // POST /enroll: tukar enroll_code -> client_token (untuk provisioning agent)
@@ -1164,6 +1350,34 @@ export default {
       status: 404,
       headers: { 'content-type': 'application/json' },
     });
+  },
+
+  async scheduled(event, env, ctx) {
+    if (!env.DAPODIK_DB) return;
+    const schedule = await getSchedule(env.DAPODIK_DB);
+    if (!schedule.enabled || schedule.hours.length === 0) return;
+
+    const { hhmm, dateSlot } = currentWibSlot(Date.now());
+    if (!schedule.hours.includes(hhmm) || schedule.last_run_slot === dateSlot) return;
+
+    await markScheduleSlot(env.DAPODIK_DB, dateSlot);
+    const origin = 'https://internal.local';
+    const regRes = await env.CLIENTS.getByName('__registry__').fetch(new Request(`${origin}/internal/registry/list`));
+    if (!regRes.ok) return;
+    const regJson = await regRes.json();
+    const clients = regJson.clients || [];
+    for (const c of clients) {
+      if (c.revoked) continue;
+      try {
+        await env.CLIENTS.getByName(c.client_id).fetch(
+          new Request(`${origin}/internal/dapodik-pull`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ trigger: 'schedule' }),
+          }),
+        );
+      } catch {}
+    }
   },
 
   normalizeClientId(raw) {

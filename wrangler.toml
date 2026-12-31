@@ -12,6 +12,14 @@ GITHUB_RELEASE_REPO = "arv-fazriansyah/agent-connector"
 name = "CLIENTS"
 class_name = "ClientSession"
 
+[[d1_databases]]
+binding = "DAPODIK_DB"
+database_name = "agent-connector-dapodik"
+database_id = "d042bc33-969b-41ce-a0ab-b4c44eefeb9a"
+
+[triggers]
+crons = ["0 * * * *"]
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ClientSession"]

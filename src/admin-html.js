@@ -486,6 +486,10 @@ code {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
         Kirim Pesan
       </button>
+      <button class="nav-item" type="button" data-view="dapodik">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+        Data Dapodik
+      </button>
     </nav>
 
     <div class="side-foot">
@@ -659,6 +663,110 @@ code {
         </div>
       </div>
     </section>
+
+    <!-- Data Dapodik -->
+    <section id="view-dapodik" class="view">
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-label">Sekolah</div>
+          <div id="dapStatSekolah" class="stat-value">0</div>
+          <div class="stat-hint">Tersimpan di D1</div>
+        </div>
+        <div class="stat-card is-online">
+          <div class="stat-label">Peserta Didik</div>
+          <div id="dapStatSiswa" class="stat-value">0</div>
+          <div class="stat-hint">Total siswa aktif</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Rombel</div>
+          <div id="dapStatRombel" class="stat-value">0</div>
+          <div class="stat-hint">Rombongan belajar</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">PTK</div>
+          <div id="dapStatPtk" class="stat-value">0</div>
+          <div class="stat-hint">Guru &amp; tenaga kependidikan</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Tarik Data &amp; Jadwal Otomatis</h2>
+            <p class="hint">Client online langsung menarik data Dapodik; client offline akan otomatis menarik begitu online.</p>
+          </div>
+          <button id="btnDapPullAll" class="btn btn-primary btn-sm" type="button">Tarik Semua Client</button>
+        </div>
+        <div class="form-row">
+          <div class="field" style="flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:6px">
+            <input id="dapSchedEnabled" type="checkbox" style="width:16px;height:16px;cursor:pointer">
+            <label for="dapSchedEnabled" style="margin:0;cursor:pointer">Aktifkan Jadwal Otomatis</label>
+          </div>
+          <div class="field">
+            <label for="dapSchedHours">Jam Jadwal (WIB, pisah koma)</label>
+            <input id="dapSchedHours" placeholder="07:00,14:00" autocomplete="off">
+          </div>
+          <button id="btnSaveSched" class="btn btn-sm" type="button">Simpan Jadwal</button>
+        </div>
+        <div id="dapSchedInfo" class="result-line"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Preview Data Dapodik (D1)</h2>
+            <p class="hint">API integrasi: <code>GET /api/dapodik/{sekolah|peserta-didik|rombel|ptk|pengguna}</code></p>
+          </div>
+          <button id="btnDapExport" class="btn btn-sm" type="button">Export JSON</button>
+        </div>
+        <div class="form-row" style="margin-bottom:12px">
+          <div class="field" style="flex:0 0 170px">
+            <label for="dapResSelect">Tabel</label>
+            <select id="dapResSelect" style="width:100%;height:38px;border:1px solid var(--line);border-radius:9px;padding:0 10px;background:var(--panel);color:var(--ink);font:inherit">
+              <option value="sekolah">Sekolah</option>
+              <option value="peserta-didik">Peserta Didik</option>
+              <option value="rombel">Rombel</option>
+              <option value="ptk">PTK</option>
+              <option value="pengguna">Pengguna</option>
+            </select>
+          </div>
+          <div class="field" style="flex:0 0 160px">
+            <label for="dapFilterClient">Client ID</label>
+            <input id="dapFilterClient" placeholder="Semua client" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="dapFilterQ">Cari (Nama / NISN / NPSN)</label>
+            <input id="dapFilterQ" placeholder="Ketik kata kunci..." autocomplete="off">
+          </div>
+          <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Muat Data</button>
+        </div>
+        <div id="dapPreviewMeta" class="small muted" style="margin-bottom:8px"></div>
+        <div class="table-wrap">
+          <table>
+            <thead id="dapPreviewHead"></thead>
+            <tbody id="dapPreviewBody"><tr><td class="empty">Pilih tabel lalu klik Muat Data.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Riwayat Sinkronisasi</h2>
+            <p class="hint">30 log penarikan terakhir (otomatis dibersihkan setelah 30 hari).</p>
+          </div>
+          <button id="btnDapRefresh" class="btn btn-sm" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Waktu</th><th>Client ID</th><th>Pemicu</th><th>Status</th><th>Ringkasan</th></tr>
+            </thead>
+            <tbody id="dapLogsBody"><tr><td colspan="5" class="empty">Belum ada riwayat.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -766,7 +874,8 @@ code {
   var TITLES = {
     dashboard: ['Dashboard', 'Ringkasan client dan aktivitas notifikasi.'],
     clients: ['Clients', 'Kelola lisensi, token, revoke, dan data client.'],
-    send: ['Kirim Pesan', 'Kirim notifikasi ke client melalui webhook.']
+    send: ['Kirim Pesan', 'Kirim notifikasi ke client melalui webhook.'],
+    dapodik: ['Data Dapodik', 'Tarik data Dapodik ke D1, atur jadwal otomatis, dan lihat hasil sinkronisasi.']
   };
 
   function navigate(view) {
@@ -783,6 +892,7 @@ code {
     $('pageTitle').textContent = meta[0];
     $('pageSub').textContent = meta[1];
     if (view === 'dashboard' || view === 'clients') loadClients();
+    if (view === 'dapodik') { loadDapodikSummary(); loadDapodikPreview(); }
   }
 
   function statusPill(c) {
@@ -837,6 +947,7 @@ code {
         '<td>' + (c.revoked ? '<span class="pill pill-bad">revoked</span>' : '<span class="muted">tidak</span>') + '</td>' +
         '<td class="muted small">' + esc(fmtTime(c.last_seen_at)) + '</td>' +
         '<td><div class="actions">' +
+          '<button class="btn btn-sm" data-act="pull" data-id="' + id + '">Tarik Data</button>' +
           '<button class="btn btn-sm" data-act="detail" data-id="' + id + '">Detail</button>' +
           '<button class="btn btn-sm" data-act="copyid" data-id="' + id + '">Pilih</button>' +
           '<button class="btn btn-sm" data-act="reset-device" data-id="' + id + '"' + (dev ? '' : ' disabled') + '>Reset Device</button>' +
@@ -918,6 +1029,13 @@ code {
     var id = btn.getAttribute('data-id');
     var act = btn.getAttribute('data-act');
     try {
+      if (act === 'pull') {
+        var pr = await api('/admin/api/dapodik/pull', {
+          method: 'POST',
+          body: JSON.stringify({ client_id: id, trigger: 'manual' })
+        });
+        showToast(pr.sent > 0 ? ('Perintah tarik Dapodik dikirim ke ' + id) : ('Client offline — diantrekan untuk ' + id), 'ok');
+      }
       if (act === 'copyid') {
         $('sendClientId').value = id;
         showToast('Client dipilih: ' + id);
@@ -992,6 +1110,121 @@ code {
     var jump = e.target.closest('[data-goto]');
     if (jump) navigate(jump.getAttribute('data-goto'));
   });
+
+  var lastPreviewData = null;
+
+  async function loadDapodikSummary() {
+    try {
+      var j = await api('/admin/api/dapodik/summary', { method: 'GET' });
+      var t = j.totals || {};
+      $('dapStatSekolah').textContent = t.sekolah || 0;
+      $('dapStatSiswa').textContent = t.peserta_didik || 0;
+      $('dapStatRombel').textContent = t.rombel || 0;
+      $('dapStatPtk').textContent = t.ptk || 0;
+
+      var sc = j.schedule || {};
+      $('dapSchedEnabled').checked = !!sc.enabled;
+      $('dapSchedHours').value = sc.hours_wib || '07:00,14:00';
+      $('dapSchedInfo').textContent = sc.last_run_slot
+        ? ('Terakhir dijalankan jadwal: ' + sc.last_run_slot + ' WIB')
+        : 'Belum pernah dijalankan otomatis.';
+
+      var logs = j.logs || [];
+      $('dapLogsBody').innerHTML = logs.map(function (l) {
+        var cls = l.status === 'ok' ? 'pill-ok' : (l.status === 'partial' ? 'pill-warn' : 'pill-bad');
+        var cnt = l.counts || {};
+        var sum = Object.keys(cnt).map(function (k) { return k + ': ' + cnt[k]; }).join(', ');
+        if (l.errors && l.errors.length) sum += (sum ? ' | ' : '') + 'Err: ' + l.errors.join('; ');
+        return '<tr>' +
+          '<td class="muted small">' + esc(fmtTime(l.synced_at)) + '</td>' +
+          '<td><code>' + esc(l.client_id) + '</code></td>' +
+          '<td>' + esc(l.trigger || 'manual') + '</td>' +
+          '<td><span class="pill ' + cls + '">' + esc(l.status) + '</span></td>' +
+          '<td class="small">' + esc(sum || '-') + '</td>' +
+        '</tr>';
+      }).join('') || '<tr><td colspan="5" class="empty">Belum ada riwayat sinkronisasi.</td></tr>';
+    } catch (e) {
+      if (e.status === 401) { showLogin(); return; }
+      showToast('Gagal memuat ringkasan Dapodik: ' + e.message, 'err');
+    }
+  }
+
+  async function saveDapodikSchedule() {
+    try {
+      var j = await api('/admin/api/dapodik/schedule', {
+        method: 'POST',
+        body: JSON.stringify({
+          enabled: $('dapSchedEnabled').checked,
+          hours_wib: $('dapSchedHours').value
+        })
+      });
+      var sc = j.schedule || {};
+      $('dapSchedHours').value = sc.hours_wib || '';
+      showToast('Jadwal Dapodik disimpan (' + (sc.enabled ? 'Aktif: ' + sc.hours_wib + ' WIB' : 'Nonaktif') + ').', 'ok');
+      await loadDapodikSummary();
+    } catch (e) {
+      showToast('Gagal simpan jadwal: ' + e.message, 'err');
+    }
+  }
+
+  async function pullAllDapodik() {
+    $('btnDapPullAll').disabled = true;
+    try {
+      var j = await api('/admin/api/dapodik/pull', { method: 'POST', body: JSON.stringify({ trigger: 'manual' }) });
+      showToast('Tarik Dapodik dipicu: ' + (j.sent || 0) + ' online, ' + (j.queued || 0) + ' antre offline.', 'ok');
+    } catch (e) {
+      showToast('Gagal memicu tarik data: ' + e.message, 'err');
+    } finally {
+      $('btnDapPullAll').disabled = false;
+    }
+  }
+
+  async function loadDapodikPreview() {
+    var res = $('dapResSelect').value;
+    var cid = $('dapFilterClient').value.trim();
+    var q = $('dapFilterQ').value.trim();
+    var qs = '?limit=50' + (cid ? '&client_id=' + encodeURIComponent(cid) : '') + (q ? '&q=' + encodeURIComponent(q) : '');
+    try {
+      var j = await api('/api/dapodik/' + encodeURIComponent(res) + qs, { method: 'GET' });
+      lastPreviewData = j;
+      var rows = j.rows || [];
+      $('dapPreviewMeta').textContent = 'Menampilkan ' + rows.length + ' dari ' + (j.total || 0) + ' data (' + res + ').';
+      var colsMap = {
+        'sekolah': [['client_id','Client'], ['npsn','NPSN'], ['nama','Nama Sekolah'], ['bentuk_pendidikan','Jenjang'], ['kabupaten','Kabupaten']],
+        'peserta-didik': [['client_id','Client'], ['nisn','NISN'], ['nama','Nama Siswa'], ['jenis_kelamin','JK'], ['nama_rombel','Rombel']],
+        'rombel': [['client_id','Client'], ['nama','Nama Rombel'], ['tingkat_pendidikan_id','Tingkat'], ['ptk_nama','Wali Kelas'], ['jumlah_anggota','Siswa']],
+        'ptk': [['client_id','Client'], ['nuptk','NUPTK'], ['nama','Nama PTK'], ['jenis_ptk','Jenis'], ['status_kepegawaian','Status']],
+        'pengguna': [['client_id','Client'], ['username','Username'], ['nama','Nama'], ['peran','Peran']]
+      };
+      var cols = colsMap[res] || [];
+      $('dapPreviewHead').innerHTML = '<tr>' + cols.map(function (c) { return '<th>' + esc(c[1]) + '</th>'; }).join('') + '</tr>';
+      $('dapPreviewBody').innerHTML = rows.map(function (r) {
+        return '<tr>' + cols.map(function (c) {
+          var v = r[c[0]];
+          return '<td>' + (c[0] === 'client_id' || c[0] === 'nisn' || c[0] === 'npsn' || c[0] === 'nuptk' ? '<code>' + esc(v || '-') + '</code>' : esc(v == null || v === '' ? '-' : v)) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') || '<tr><td colspan="' + Math.max(1, cols.length) + '" class="empty">Belum ada data.</td></tr>';
+    } catch (e) {
+      showToast('Gagal memuat preview: ' + e.message, 'err');
+    }
+  }
+
+  function exportDapodikJson() {
+    if (!lastPreviewData) { showToast('Muat data dulu sebelum export.', 'err'); return; }
+    var blob = new Blob([JSON.stringify(lastPreviewData, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'dapodik-' + ($('dapResSelect').value || 'data') + '.json';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  if ($('btnDapPullAll')) $('btnDapPullAll').addEventListener('click', pullAllDapodik);
+  if ($('btnSaveSched')) $('btnSaveSched').addEventListener('click', saveDapodikSchedule);
+  if ($('btnDapLoad')) $('btnDapLoad').addEventListener('click', loadDapodikPreview);
+  if ($('btnDapExport')) $('btnDapExport').addEventListener('click', exportDapodikJson);
+  if ($('btnDapRefresh')) $('btnDapRefresh').addEventListener('click', function () { loadDapodikSummary(); loadDapodikPreview(); });
+  if ($('dapResSelect')) $('dapResSelect').addEventListener('change', loadDapodikPreview);
 
   $('btnCreate').addEventListener('click', createClient);
   $('btnSend').addEventListener('click', sendMsg);

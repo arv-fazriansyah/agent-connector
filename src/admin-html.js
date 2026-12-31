@@ -633,8 +633,8 @@ code {
   margin: 0;
   padding: 12px 14px;
   border-radius: 8px;
-  background: #09090b;
-  color: #e4e4e7;
+  background: var(--muted);
+  color: var(--foreground);
   border: 1px solid var(--border);
   font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
   font-size: 12px;
@@ -642,7 +642,6 @@ code {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-x: auto;
-  max-height: 420px;
 }
 .code-box:empty { display: none; }
 .btn-copy-float { position: absolute; top: 8px; right: 8px; }
@@ -677,7 +676,7 @@ code {
   gap: 10px;
 }
 .modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
-.modal-body { padding: 16px 18px; max-height: 70vh; overflow-y: auto; }
+.modal-body { padding: 16px 18px; max-height: 82vh; overflow-y: auto; }
 .cmd-input {
   width: 100%;
   height: 44px;

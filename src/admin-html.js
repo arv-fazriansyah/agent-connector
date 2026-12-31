@@ -684,7 +684,13 @@ code {
   font-size: 13px;
   align-items: center;
 }
-.detail-k { color: var(--muted-foreground); font-size: 12.5px; }
+.detail-k {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  display: flex;
+  justify-content: space-between;
+}
+.detail-k::after { content: ":"; }
 .detail-v { min-width: 0; word-break: break-all; }
 .detail-raw { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 .detail-raw summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); user-select: none; }
@@ -1583,13 +1589,10 @@ code {
             '<div class="detail-k">Status</div><div class="detail-v">' + statusHtml + '</div>' +
             '<div class="detail-k">Client ID</div><div class="detail-v"><code>' + esc(cl.client_id || id) + '</code></div>' +
             '<div class="detail-k">Versi Agent</div><div class="detail-v">' + (cl.agent_version ? '<code>v' + esc(String(cl.agent_version).replace(/^v/i, '')) + '</code>' : '<span class="muted">-</span>') + '</div>' +
-            '<div class="detail-k">Source</div><div class="detail-v">' + esc(cl.source || '-') + '</div>' +
             '<div class="detail-k">Device ID</div><div class="detail-v">' + (st.device_id ? '<code>' + esc(st.device_id) + '</code>' : '<span class="muted">Belum terkunci</span>') + '</div>' +
             '<div class="detail-k">Terakhir Aktif</div><div class="detail-v">' + esc(fmtTime(cl.last_seen_at)) + '</div>' +
-            '<div class="detail-k">Terdaftar</div><div class="detail-v">' + esc(fmtTime(cl.created_at)) + '</div>' +
             '<div class="detail-k">Data Dapodik</div><div class="detail-v">' + dapText + '</div>' +
-          '</div>' +
-          '<details class="detail-raw"><summary>Lihat Raw JSON</summary><pre class="code-box">' + esc(JSON.stringify(j, null, 2)) + '</pre></details>';
+          '</div>';
         $('detailModal').hidden = false;
       }
       if (act === 'reset-device') {

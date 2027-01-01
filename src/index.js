@@ -1,6 +1,7 @@
 import { validateNotification, verifyClientToken, signClientToken, normalizeClientId, DEFAULT_TITLE, MESSAGE_MAX_CHARS, TITLE_MAX_CHARS } from './protocol.js';
 import { PENDING_TTL_MS, isPendingFresh } from './pending.js';
 import { ADMIN_HTML } from './admin-html.js';
+import { renderDocsHtml } from './docs-html.js';
 import {
   ADMIN_COOKIE_NAME,
   ADMIN_SESSION_TTL_MS,
@@ -625,6 +626,16 @@ export default {
         }));
       } catch {}
     };
+
+    // GET / (halaman dokumentasi API sederhana untuk integrasi aplikasi eksternal)
+    if (request.method === 'GET' && url.pathname === '/') {
+      return new Response(renderDocsHtml(url.origin), {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'public, max-age=3600',
+        },
+      });
+    }
 
     // GET /health (publik, tidak butuh auth)
     if (request.method === 'GET' && url.pathname === '/health') {

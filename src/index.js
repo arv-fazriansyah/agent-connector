@@ -1340,7 +1340,7 @@ export default {
       if (cache && cacheKey) {
         ctx.waitUntil(
           cache
-            .put(cacheKey, new Response(bodyStr, { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=1800' } }))
+            .put(cacheKey, new Response(bodyStr, { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=31536000, immutable' } }))
             .catch(() => {}),
         );
       }

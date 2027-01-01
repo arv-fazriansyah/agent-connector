@@ -755,8 +755,17 @@ code {
   width: 100%;
 }
 .dap-filters .picker { flex: 0 1 250px; min-width: 200px; }
-.dap-filters .picker.picker-sm { flex: 0 1 170px; min-width: 140px; }
 .dap-filters .picker-btn { width: 100%; min-width: 0; max-width: none; }
+.dap-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.dap-meta-bar .picker-btn { min-width: 150px; max-width: 200px; }
+.dap-meta-bar .picker-menu { left: auto; right: 0; min-width: 200px; }
 .dap-filters input { flex: 1 1 220px; max-width: 320px; height: 32px; }
 .picker-btn {
   height: 32px;
@@ -1205,16 +1214,18 @@ code {
               </div>
               <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
               <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
-              <div id="dapRombelWrap" class="picker picker-sm" hidden>
-                <button id="btnDapRombel" class="picker-btn" type="button">
-                  <span id="dapRombelLabel">Semua Kelas</span>
-                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-                </button>
-                <div id="dapRombelMenu" class="picker-menu" hidden></div>
-              </div>
             </div>
           </div>
-          <div id="dapPreviewMeta" class="small muted" style="margin-bottom:8px"></div>
+          <div class="dap-meta-bar">
+            <div id="dapPreviewMeta" class="small muted"></div>
+            <div id="dapRombelWrap" class="picker" hidden>
+              <button id="btnDapRombel" class="picker-btn" type="button">
+                <span id="dapRombelLabel">Semua Kelas</span>
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id="dapRombelMenu" class="picker-menu" hidden></div>
+            </div>
+          </div>
           <div class="table-box">
             <table>
               <thead id="dapPreviewHead"></thead>

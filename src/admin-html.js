@@ -1203,6 +1203,8 @@ code {
                 </button>
                 <div id="dapPickerMenu" class="picker-menu" hidden></div>
               </div>
+              <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
+              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
               <div id="dapRombelWrap" class="picker picker-sm" hidden>
                 <button id="btnDapRombel" class="picker-btn" type="button">
                   <span id="dapRombelLabel">Semua Kelas</span>
@@ -1210,8 +1212,6 @@ code {
                 </button>
                 <div id="dapRombelMenu" class="picker-menu" hidden></div>
               </div>
-              <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
-              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
             </div>
           </div>
           <div id="dapPreviewMeta" class="small muted" style="margin-bottom:8px"></div>

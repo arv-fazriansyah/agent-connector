@@ -29,7 +29,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .wrap {
-  max-width: 780px;
+  max-width: 920px;
   margin: 0 auto;
   padding: 36px 20px 56px;
 }
@@ -78,7 +78,8 @@ code {
   overflow-x: auto;
 }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: left; padding: 9px 11px; border-bottom: 1px solid #e4e4e7; vertical-align: top; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #e4e4e7; vertical-align: middle; }
+td:nth-child(1), td:nth-child(2) { white-space: nowrap; }
 th { background: #fafafa; font-size: 12px; font-weight: 500; color: #71717a; white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
 .m {
@@ -173,12 +174,12 @@ pre {
           <tr>
             <td><span class="m m-get">GET</span></td>
             <td><code>/api/dapodik/sekolah?npsn=20212345</code></td>
-            <td>Semua data 1 sekolah sekaligus (sekolah, siswa, rombel, ekskul, PTK, pengguna).</td>
+            <td>Semua data 1 sekolah (sekolah, siswa, rombel, ekskul, PTK, pengguna).</td>
           </tr>
           <tr>
             <td><span class="m m-get">GET</span></td>
             <td><code>/api/dapodik/peserta-didik?npsn=...</code></td>
-            <td>Daftar siswa urut kelas terendah. Opsional: <code>rombel_id</code>, <code>nisn</code>, <code>q</code>, <code>limit</code>, <code>offset</code>.</td>
+            <td>Daftar siswa. Opsional: <code>rombel_id</code>, <code>nisn</code>, <code>q</code>, <code>limit</code>, <code>offset</code>.</td>
           </tr>
           <tr>
             <td><span class="m m-get">GET</span></td>
@@ -193,7 +194,7 @@ pre {
           <tr>
             <td><span class="m m-get">GET</span></td>
             <td><code>/api/dapodik/ptk?npsn=...</code></td>
-            <td>Daftar PTK (NUPTK, NIP, nama, jenis, status kepegawaian).</td>
+            <td>Daftar PTK (NUPTK, NIP, nama, jenis, status).</td>
           </tr>
           <tr>
             <td><span class="m m-get">GET</span></td>
@@ -203,7 +204,7 @@ pre {
           <tr>
             <td><span class="m m-post">POST</span></td>
             <td><code>/send</code></td>
-            <td>Kirim notifikasi desktop ke PC sekolah (JSON: <code>client_id</code>, <code>title</code>, <code>message</code>).</td>
+            <td>Kirim notifikasi desktop (JSON: <code>client_id</code>, <code>title</code>, <code>message</code>).</td>
           </tr>
         </tbody>
       </table>

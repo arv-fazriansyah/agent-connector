@@ -289,6 +289,32 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     }
 }
 
+/// Tampilkan dialog error native Win32 (berguna saat WebView2 Runtime belum terpasang).
+pub fn show_error_box(title: &str, message: &str) {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn MessageBoxW(
+                hWnd: *mut u8,
+                lpText: *const u16,
+                lpCaption: *const u16,
+                uType: u32,
+            ) -> i32;
+        }
+        const MB_OK: u32 = 0x0000_0000;
+        const MB_ICONERROR: u32 = 0x0000_0010;
+        let w_title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let w_msg: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let _ = MessageBoxW(std::ptr::null_mut(), w_msg.as_ptr(), w_title.as_ptr(), MB_OK | MB_ICONERROR);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("[{title}] {message}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

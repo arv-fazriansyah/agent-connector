@@ -278,7 +278,7 @@ fn handle_ipc(
             let _ = proxy.send_event(UserEvent::PushState);
         }
         IpcCmd::SaveDapodik { token } => {
-            let new_tok = token.trim().to_string();
+            let new_tok = config::sanitize_secret_input(&token);
             if new_tok.is_empty() {
                 let save_res = {
                     let mut guard = shared_cfg.lock().unwrap();
@@ -363,7 +363,7 @@ fn handle_ipc(
             });
         }
         IpcCmd::Activate { license, dapodik_token } => {
-            let input = license.trim().to_string();
+            let input = config::sanitize_secret_input(&license);
             if input.is_empty() {
                 let _ = proxy.send_event(UserEvent::ActivateDone(
                     false,
@@ -371,7 +371,7 @@ fn handle_ipc(
                 ));
                 return;
             }
-            let dtok = dapodik_token.trim().to_string();
+            let dtok = config::sanitize_secret_input(&dapodik_token);
             let worker_url = worker_url_override
                 .clone()
                 .unwrap_or_else(|| config::DEFAULT_WORKER_URL.to_string());
@@ -383,13 +383,22 @@ fn handle_ipc(
                 let res = (|| -> Result<Config, String> {
                     let mut cfg = if config::looks_like_token(&input) {
                         let mut c = config::config_from_token(&input)?;
-                        c.worker_url = worker_url;
+                        c.worker_url = worker_url.clone();
+                        // Validasi live token & Device-Lock sebelum disimpan
+                        config::verify_license_online(&c.worker_url, &c.client_token)?;
                         c
                     } else {
                         let cid = config::generate_client_id();
                         config::enroll(&worker_url, &input, &cid)?
                     };
                     if !dtok.is_empty() {
+                        // Validasi live Token Dapodik jika diisi (opsional: dilewati bila kosong)
+                        let npsn = if !cfg.dapodik_npsn.trim().is_empty() {
+                            cfg.dapodik_npsn.as_str()
+                        } else {
+                            cfg.client_id.as_str()
+                        };
+                        crate::dapodik::verify_token(&cfg.dapodik_base_url, npsn, &dtok)?;
                         cfg.dapodik_token = dtok;
                     } else if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
                         cfg.dapodik_token = prev.dapodik_token.clone();

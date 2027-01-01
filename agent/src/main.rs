@@ -211,6 +211,16 @@ fn main() {
         start_hidden,
     ) {
         eprintln!("[gui] {e}");
+        if !start_hidden {
+            let detail = if e.to_lowercase().contains("webview2") || e.to_lowercase().contains("webview") {
+                format!(
+                    "Gagal membuka tampilan Agent Connector karena Microsoft Edge WebView2 Runtime belum terpasang atau rusak.\n\nSilakan unduh & install 'Microsoft Edge WebView2 Runtime' dari situs resmi Microsoft, lalu buka kembali aplikasi ini.\n\nDetail: {e}"
+                )
+            } else {
+                format!("Gagal membuka Agent Connector:\n\n{e}")
+            };
+            winmod::show_error_box("Agent Connector — Gagal Memulai", &detail);
+        }
         std::process::exit(1);
     }
     ctl.stop();

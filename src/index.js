@@ -1210,6 +1210,28 @@ export default {
       return new Response(JSON.stringify({ ...j, client_id: clientId }), { status: res.status, headers: { 'content-type': 'application/json' } });
     }
 
+    // GET /agent/verify: validasi cepat lisensi & device-lock sebelum agent menyimpan konfigurasi
+    if (request.method === 'GET' && url.pathname === '/agent/verify') {
+      const auth = headers.get('authorization');
+      const token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : null;
+      if (!token) return jsonResponse({ error: 'unauthorized' }, 401);
+
+      const clientId = await verifyClientToken(token, env.AGENT_SECRET);
+      if (!clientId) return jsonResponse({ error: 'invalid_token' }, 401);
+
+      const reqDeviceId = (headers.get('x-device-id') || '').trim().slice(0, 64);
+      const stub = env.CLIENTS.getByName(clientId);
+      const st = await stub.fetch(new Request(new URL('/internal/status', url.origin)));
+      if (st.ok) {
+        const sj = await st.json();
+        if (sj.revoked) return jsonResponse({ error: 'revoked' }, 403);
+        if (sj.device_id && (!reqDeviceId || sj.device_id !== reqDeviceId)) {
+          return jsonResponse({ error: 'device_mismatch' }, 403);
+        }
+      }
+      return jsonResponse({ ok: true, client_id: clientId });
+    }
+
     // POST /agent/dapodik/upload: upload data Dapodik per endpoint dari agent via HTTP (aman > 1 MB)
     if (request.method === 'POST' && url.pathname === '/agent/dapodik/upload') {
       if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);

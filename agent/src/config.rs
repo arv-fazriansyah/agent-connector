@@ -383,6 +383,90 @@ pub fn resolve_dapodik_token(arg_value: &Option<String>) -> Option<String> {
     find_dapodik_token_file()
 }
 
+/// Bersihkan hasil copas kotor dari WhatsApp/catatan (label "token:", "license:",
+/// "Bearer ", tanda kutip, spasi/newline tak sengaja, dan teks multi-baris).
+pub fn sanitize_secret_input(raw: &str) -> String {
+    let cleaned = raw.trim_start_matches('\u{feff}').trim();
+    if cleaned.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<&str> = cleaned
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let chosen: String = if lines.len() > 1 {
+        lines
+            .iter()
+            .find(|l| {
+                let low = l.to_ascii_lowercase();
+                low.starts_with("token:")
+                    || low.starts_with("license:")
+                    || low.starts_with("lisensi:")
+                    || low.starts_with("kode:")
+                    || low.starts_with("enroll:")
+            })
+            .or_else(|| lines.iter().find(|l| l.contains('.')))
+            .map(|l| (*l).to_string())
+            .unwrap_or_else(|| lines.join(""))
+    } else {
+        lines.first().copied().unwrap_or("").to_string()
+    };
+
+    let mut s = chosen.trim();
+    let low = s.to_ascii_lowercase();
+    for prefix in ["token:", "license:", "lisensi:", "kode:", "enroll:", "bearer "] {
+        if low.starts_with(prefix) {
+            s = s[prefix.len()..].trim();
+            break;
+        }
+    }
+    let s = s.trim_matches(|c| c == '"' || c == '\'' || c == '`');
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Validasi live token lisensi & Device-Lock ke Worker (`GET /agent/verify`)
+/// sebelum disimpan ke `client.json`.
+pub fn verify_license_online(worker_url: &str, client_token: &str) -> Result<(), String> {
+    let base = worker_url.trim().trim_end_matches('/');
+    let url = format!("{base}/agent/verify");
+    let device_id = crate::winmod::machine_device_id();
+    let http = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_secs(12))
+        .build();
+
+    match http
+        .get(&url)
+        .set("Authorization", &format!("Bearer {client_token}"))
+        .set("X-Device-Id", &device_id)
+        .call()
+    {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::Status(404, _)) => {
+            // Kompatibel dengan server lama yang belum memiliki /agent/verify
+            Ok(())
+        }
+        Err(ureq::Error::Status(401, _)) => {
+            Err("Token lisensi tidak valid (401).".to_string())
+        }
+        Err(ureq::Error::Status(403, resp)) => {
+            let body = resp.into_string().unwrap_or_default();
+            if body.contains("device_mismatch") {
+                Err("Lisensi terkunci di PC lain — klik Reset PC di Admin.".to_string())
+            } else if body.contains("revoked") {
+                Err("Lisensi sudah di-revoke / dihapus di Admin.".to_string())
+            } else {
+                Err("Lisensi ditolak server (403).".to_string())
+            }
+        }
+        Err(ureq::Error::Status(code, _)) => {
+            Err(format!("Server mengembalikan HTTP {code}."))
+        }
+        Err(_) => Err("Tidak dapat menghubungi server — cek koneksi internet.".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +629,18 @@ mod tests {
         let with_bom = format!("\u{feff}{{\"worker_url\":\"https://x.workers.dev\",\"client_token\":\"{token}\"}}");
         let cfg = build_config(Some(&with_bom), None, None).unwrap();
         assert_eq!(cfg.client_id, "pc-bom");
+    }
+
+    #[test]
+    fn sanitize_secret_input_bersihkan_label_spasi_dan_multibaris() {
+        let sig = "A".repeat(43);
+        let tok = format!("20207517.{sig}");
+        assert_eq!(sanitize_secret_input(&format!("  token: {tok}  ")), tok);
+        assert_eq!(sanitize_secret_input(&format!("Bearer `{tok}`")), tok);
+        assert_eq!(
+            sanitize_secret_input(&format!("client_id: 20207517\ntoken: {tok}\n")),
+            tok
+        );
+        assert_eq!(sanitize_secret_input("  abc 123\n456  "), "abc123456");
     }
 }

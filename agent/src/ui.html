@@ -216,7 +216,8 @@
   .btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
   .btn-full { width: 100%; height: 34px; }
   .btn-save { flex-shrink: 0; min-width: 68px; padding: 0 12px; }
-  .btn-del { flex-shrink: 0; min-width: 58px; padding: 0 10px; }
+  .btn-del { flex-shrink: 0; min-width: 60px; padding: 0 10px; }
+  .btn-del.confirming { background: var(--err); color: #ffffff; border-color: var(--err); }
 
   .spacer { flex: 1; min-height: 10px; }
 
@@ -336,6 +337,8 @@
   var changing = false;
   var activating = false;
   var savingDapodik = false;
+  var confirmDelDapodik = false;
+  var confirmDelTimer = null;
   var dapodikTouched = false;
   var toastTimer = null;
 
@@ -402,6 +405,8 @@
     $('btnSaveDapodik').textContent = savingDapodik ? 'Cek...' : 'Simpan';
     $('btnDeleteDapodik').classList.toggle('hidden', !hasTok);
     $('btnDeleteDapodik').disabled = savingDapodik;
+    $('btnDeleteDapodik').classList.toggle('confirming', confirmDelDapodik);
+    $('btnDeleteDapodik').textContent = confirmDelDapodik ? 'Yakin?' : 'Hapus';
 
     var showErr = state.running && state.wsState !== 2 && !!state.lastError;
     $('errLine').classList.toggle('hidden', !showErr);
@@ -453,11 +458,34 @@
     post({ cmd: 'save_dapodik', token: tok });
   });
 
-  $('btnDeleteDapodik').addEventListener('click', function () {
+  function resetDeleteConfirm() {
+    confirmDelDapodik = false;
+    if (confirmDelTimer) { clearTimeout(confirmDelTimer); confirmDelTimer = null; }
+  }
+
+  $('btnDeleteDapodik').addEventListener('click', function (e) {
+    e.stopPropagation();
     if (savingDapodik) return;
+    if (!confirmDelDapodik) {
+      confirmDelDapodik = true;
+      render();
+      confirmDelTimer = setTimeout(function () {
+        resetDeleteConfirm();
+        render();
+      }, 3500);
+      return;
+    }
+    resetDeleteConfirm();
     savingDapodik = true;
     render();
     post({ cmd: 'save_dapodik', token: '' });
+  });
+
+  document.addEventListener('click', function () {
+    if (confirmDelDapodik) {
+      resetDeleteConfirm();
+      render();
+    }
   });
 
   $('dapodikInput').addEventListener('keydown', function (e) {

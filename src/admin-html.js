@@ -1520,7 +1520,7 @@ code {
     try {
       var j = await api('/admin/api/clients', { method: 'POST', body: JSON.stringify({ client_id: client_id }) });
       lastMintedToken = j.token || '';
-      $('tokenOut').textContent = 'client_id: ' + j.client_id + String.fromCharCode(10) + 'token:     ' + j.token;
+      $('tokenOut').textContent = 'client_id : ' + j.client_id + String.fromCharCode(10) + 'token     : ' + j.token;
       $('btnCopyToken').hidden = !lastMintedToken;
       $('sendClientId').value = j.client_id;
       $('newClientId').value = '';

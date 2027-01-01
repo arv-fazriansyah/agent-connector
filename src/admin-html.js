@@ -1932,8 +1932,9 @@ code {
         var statusHtml = st.revoked
           ? '<span class="badge badge-bad"><span class="badge-dot"></span>Revoked</span>'
           : (st.online ? '<span class="badge badge-ok"><span class="badge-dot"></span>Online</span>' : '<span class="badge badge-off"><span class="badge-dot"></span>Offline</span>');
+        var schoolName = dp.sekolah ? String(dp.sekolah).split(' (')[0] : '';
         var dapText = dp.has_data
-          ? esc(dp.sekolah || 'Ada data') + ' — Siswa: ' + (cnt.peserta_didik || 0) + ', Rombel: ' + (cnt.rombel || 0) + ', PTK: ' + (cnt.ptk || 0)
+          ? 'Siswa: ' + (cnt.peserta_didik || 0) + ' · Rombel: ' + (cnt.rombel || 0) + ' · PTK: ' + (cnt.ptk || 0)
           : '<span class="muted">Belum ada data</span>';
         var tok = j.token || '';
         $('detailTitle').textContent = 'Detail Client: ' + id;
@@ -1945,6 +1946,7 @@ code {
             '<div class="detail-k">Versi Agent</div><div class="detail-v">' + (cl.agent_version ? '<code>v' + esc(String(cl.agent_version).replace(/^v/i, '')) + '</code>' : '<span class="muted">-</span>') + '</div>' +
             '<div class="detail-k">Device ID</div><div class="detail-v">' + (st.device_id ? '<code>' + esc(st.device_id) + '</code>' : '<span class="muted">Belum terkunci</span>') + '</div>' +
             '<div class="detail-k">Terakhir Aktif</div><div class="detail-v">' + esc(fmtTime(cl.last_seen_at)) + '</div>' +
+            (schoolName ? '<div class="detail-k">Sekolah</div><div class="detail-v">' + esc(schoolName) + '</div>' : '') +
             '<div class="detail-k">Data Dapodik</div><div class="detail-v">' + dapText + '</div>' +
           '</div>';
         var copyBtn = $('btnCopyDetailToken');

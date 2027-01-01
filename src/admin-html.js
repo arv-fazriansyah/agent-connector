@@ -1766,7 +1766,7 @@ code {
       $('dapPreviewMeta').textContent = 'Menampilkan ' + rows.length + ' dari ' + total + ' data (' + res + (cid ? ' — ' + cid : '') + ').';
 
       var colsMap = {
-        'sekolah': [['client_id','Client'], ['npsn','NPSN'], ['nama','Nama Sekolah'], ['bentuk_pendidikan','Jenjang'], ['kabupaten','Kabupaten'], ['_act','Aksi']],
+        'sekolah': [['npsn','NPSN'], ['nama','Nama Sekolah'], ['bentuk_pendidikan','Jenjang'], ['kabupaten','Kabupaten'], ['_act','Aksi']],
         'peserta-didik': [['nisn','NISN'], ['nama','Nama Siswa'], ['jenis_kelamin','JK'], ['nama_rombel','Rombel']],
         'rombel': [['nama','Nama Rombel'], ['tingkat_pendidikan_id','Tingkat'], ['ptk_nama','Wali Kelas'], ['jumlah_anggota','Siswa']],
         'ekskul': [['nama','Nama Ekstrakurikuler'], ['ptk_nama','Pembina'], ['jumlah_anggota','Anggota']],

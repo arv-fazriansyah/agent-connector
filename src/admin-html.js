@@ -1193,7 +1193,7 @@ code {
             <div class="dap-filters">
               <div class="picker">
                 <button id="btnDapPicker" class="picker-btn" type="button">
-                  <span id="dapPickerLabel">Pilih Sekolah / Client...</span>
+                  <span id="dapPickerLabel">Pilih Sekolah</span>
                   <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
                 <div id="dapPickerMenu" class="picker-menu" hidden></div>
@@ -1731,7 +1731,7 @@ code {
     var cur = dapSchools.find(function (s) { return s.client_id === dapSelectedClient; });
     $('dapPickerLabel').textContent = cur
       ? (cur.client_id + (cur.nama ? ' — ' + cur.nama : ''))
-      : (dapSelectedClient ? dapSelectedClient : 'Pilih Sekolah / Client...');
+      : (dapSelectedClient ? dapSelectedClient : 'Pilih Sekolah');
     var items = '<button class="picker-opt' + (!dapSelectedClient ? ' is-active' : '') + '" type="button" data-pick=""><span>Semua Sekolah</span><small>Tab Sekolah</small></button>';
     items += dapSchools.map(function (s) {
       var act = s.client_id === dapSelectedClient ? ' is-active' : '';

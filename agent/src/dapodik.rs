@@ -72,10 +72,11 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<St
 
     for ep in ENDPOINTS {
         let local_url = format!("{base}/{ep}");
+        let hash_key = format!("{}:{ep}", cfg.client_id);
         match fetch_one(&http, &local_url, dtok) {
             Ok(val) => {
                 let hash = payload_hash(&val);
-                if !force && prev_hashes.get(*ep).map(|s| s.as_str()) == Some(hash.as_str()) {
+                if !force && prev_hashes.get(&hash_key).map(|s| s.as_str()) == Some(hash.as_str()) {
                     skipped += 1;
                     continue;
                 }
@@ -87,7 +88,7 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<St
                     Ok(resp) => {
                         let cnt = resp.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                         counts.insert((*ep).to_string(), Value::from(cnt));
-                        prev_hashes.insert((*ep).to_string(), hash);
+                        prev_hashes.insert(hash_key, hash);
                         uploaded += 1;
                     }
                     Err(e) => {

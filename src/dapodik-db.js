@@ -9,7 +9,7 @@ export const VALID_ENDPOINTS = new Set([
 ]);
 
 const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const BATCH_CHUNK_SIZE = 75;
+const BATCH_CHUNK_SIZE = 250;
 
 function s(val) {
   if (val === null || val === undefined) return '';

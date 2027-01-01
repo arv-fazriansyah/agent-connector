@@ -102,16 +102,19 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
         None => return Ok(()),
     };
     let request = build_ws_request(&c)?;
-    let (ws_stream, response) = connect_async(request).await.map_err(|e| {
-        let msg = e.to_string();
-        if msg.contains("403") {
-            "Lisensi ditolak / terkunci di PC lain (403) — reset di Admin atau Ganti License".to_string()
-        } else if msg.contains("401") {
-            "Token tidak valid (401) — klik Ganti License".to_string()
-        } else {
-            format!("gagal connect WebSocket: {msg}")
-        }
-    })?;
+    let (ws_stream, response) = tokio::select! {
+        res = connect_async(request) => res.map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("403") {
+                "Lisensi ditolak / terkunci di PC lain (403) — reset di Admin atau Ganti License".to_string()
+            } else if msg.contains("401") {
+                "Token tidak valid (401) — klik Ganti License".to_string()
+            } else {
+                format!("gagal connect WebSocket: {msg}")
+            }
+        })?,
+        _ = wait_until_interrupted(ctl) => return Ok(()),
+    };
 
     // 101 Switching Protocols is the success code for WebSocket upgrade
     let status = response.status();

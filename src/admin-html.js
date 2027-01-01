@@ -1227,6 +1227,7 @@ code {
   var lastPreviewData = null;
   var adminWs = null;
   var adminWsTimer = null;
+  var adminWsDelay = 5000;
   var refreshDebounce = null;
 
   function applyTheme(theme) {
@@ -1318,7 +1319,7 @@ code {
     try {
       var ws = new WebSocket(proto + location.host + '/admin/ws');
       adminWs = ws;
-      ws.onopen = function () { setLiveBadge(true); };
+      ws.onopen = function () { adminWsDelay = 5000; setLiveBadge(true); };
       ws.onmessage = function (ev) {
         try {
           var msg = JSON.parse(ev.data);
@@ -1336,7 +1337,9 @@ code {
         if (adminWs === ws) adminWs = null;
         setLiveBadge(false);
         if (!$('appView').hidden) {
-          adminWsTimer = setTimeout(connectAdminWs, 5000);
+          var wait = adminWsDelay;
+          adminWsDelay = Math.min(60000, adminWsDelay * 2);
+          adminWsTimer = setTimeout(connectAdminWs, wait);
         }
       };
       ws.onerror = function () { try { ws.close(); } catch (e) {} };
@@ -1859,6 +1862,13 @@ code {
   $('btnDapLoad').addEventListener('click', loadDapodikPreview);
   $('btnDapExport').addEventListener('click', exportDapodikJson);
   $('dapResSelect').addEventListener('change', loadDapodikPreview);
+
+  window.addEventListener('hashchange', function () {
+    if (!$('appView').hidden) {
+      var target = getHashView();
+      if (target !== currentView) navigate(target);
+    }
+  });
 
   (async function boot() {
     try {

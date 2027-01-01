@@ -841,6 +841,13 @@ export default {
         });
       }
       const signed = await signClientToken(env.AGENT_SECRET, clientId);
+      // Pastikan status revoked dari penghapusan sebelumnya dibersihkan saat lisensi baru dibuat
+      try {
+        await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/admin/revoke', url.origin), {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ revoke: false, clear: false }),
+        }));
+      } catch {}
       await registryUpsert(clientId, 'admin', false);
       return new Response(JSON.stringify({ ok: true, client_id: clientId, token: signed }), {
         headers: { 'content-type': 'application/json' },
@@ -1068,6 +1075,13 @@ export default {
           }
         }
         const signed = await signClientToken(env.AGENT_SECRET, clientId);
+        // Pastikan status revoked dari penghapusan sebelumnya dibersihkan saat lisensi baru dibuat
+        try {
+          await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/admin/revoke', url.origin), {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ revoke: false, clear: false }),
+          }));
+        } catch {}
         await registryUpsert(clientId, 'admin', false);
         return new Response(JSON.stringify({ ok: true, client_id: clientId, token: signed }), { headers: { 'content-type': 'application/json' } });
       }
@@ -1132,14 +1146,13 @@ export default {
 
         if (request.method === 'DELETE' && !action) {
           const clear = url.searchParams.get('clear') === '1';
-          if (clear) {
-            await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/admin/revoke', url.origin), {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ revoke: false, clear: true }),
-            }));
-            if (env.DAPODIK_DB) {
-              try { await deleteClientFromD1(env.DAPODIK_DB, clientId); } catch {}
-            }
+          // Putus WebSocket aktif, blokir token lama (revoked=true), dan bersihkan device_id/pending
+          await env.CLIENTS.getByName(clientId).fetch(new Request(new URL('/internal/admin/revoke', url.origin), {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ revoke: true, clear: true }),
+          }));
+          if (clear && env.DAPODIK_DB) {
+            try { await deleteClientFromD1(env.DAPODIK_DB, clientId); } catch {}
           }
           await registryStub().fetch(new Request(new URL('/internal/registry/delete', url.origin), {
             method: 'POST', headers: { 'content-type': 'application/json' },

@@ -602,6 +602,8 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
   border-radius: 8px;
   overflow-x: auto;
 }
+.table-box td .actions { flex-wrap: nowrap; gap: 5px; }
+.nowrap { white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th {
   text-align: left;
@@ -1543,8 +1545,8 @@ code {
         '<td>' + devCell + '</td>' +
         '<td class="muted small">' + esc(c.source || '-') + '</td>' +
         '<td>' + statusBadge(c) + '</td>' +
-        '<td class="muted small">' + esc(fmtTime(c.last_seen_at)) + '</td>' +
-        '<td><div class="actions">' +
+        '<td class="muted small nowrap">' + esc(fmtTime(c.last_seen_at)) + '</td>' +
+        '<td class="nowrap"><div class="actions">' +
           '<button class="btn btn-xs" data-act="pull" data-id="' + id + '">Tarik</button>' +
           '<button class="btn btn-xs" data-act="detail" data-id="' + id + '">Detail</button>' +
           '<button class="btn btn-xs" data-act="copyid" data-id="' + id + '">Kirim</button>' +

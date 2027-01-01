@@ -604,6 +604,7 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
   overflow-x: auto;
 }
 .table-box td .actions { flex-wrap: nowrap; gap: 4px; }
+.table-box td .badge { min-width: 78px; justify-content: center; }
 .nowrap { white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th {

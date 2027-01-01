@@ -757,14 +757,6 @@ code {
   min-width: 220px;
 }
 .dap-search input { width: 100%; max-width: 240px; height: 32px; }
-.dap-meta-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
 .dap-pickers {
   display: flex;
   align-items: center;
@@ -772,8 +764,8 @@ code {
   flex-wrap: wrap;
   margin-left: auto;
 }
-.dap-meta-bar .picker-btn { min-width: 150px; max-width: 240px; }
-.dap-meta-bar .picker-menu { left: auto; right: 0; min-width: 220px; }
+.dap-pickers .picker-btn { min-width: 126px; max-width: 160px; }
+.dap-pickers .picker-menu { left: auto; right: 0; min-width: 240px; }
 .picker-btn {
   height: 32px;
   min-width: 190px;
@@ -1211,9 +1203,6 @@ code {
               <button class="tab-btn" type="button" data-res="ptk">PTK</button>
               <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
             </div>
-          </div>
-          <div class="dap-meta-bar">
-            <div id="dapPreviewMeta" class="small muted"></div>
             <div class="dap-pickers">
               <div id="dapRombelWrap" class="picker" hidden>
                 <button id="btnDapRombel" class="picker-btn" type="button">
@@ -1231,6 +1220,7 @@ code {
               </div>
             </div>
           </div>
+          <div id="dapPreviewMeta" class="small muted" style="margin-bottom:8px"></div>
           <div class="table-box">
             <table>
               <thead id="dapPreviewHead"></thead>
@@ -1768,8 +1758,9 @@ code {
   function renderDapPicker() {
     var cur = dapSchools.find(function (s) { return s.client_id === dapSelectedClient; });
     $('dapPickerLabel').textContent = cur
-      ? (cur.client_id + (cur.nama ? ' — ' + cur.nama : ''))
+      ? (cur.npsn || cur.client_id)
       : (dapSelectedClient ? dapSelectedClient : 'Pilih Sekolah');
+    $('btnDapPicker').title = cur && cur.nama ? (cur.npsn || cur.client_id) + ' — ' + cur.nama : '';
     var items = '<button class="picker-opt' + (!dapSelectedClient ? ' is-active' : '') + '" type="button" data-pick=""><span>Semua Sekolah</span><small>Tab Sekolah</small></button>';
     items += dapSchools.map(function (s) {
       var act = s.client_id === dapSelectedClient ? ' is-active' : '';

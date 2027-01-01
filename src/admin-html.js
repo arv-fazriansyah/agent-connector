@@ -755,6 +755,7 @@ code {
   width: 100%;
 }
 .dap-filters .picker { flex: 0 1 250px; min-width: 200px; }
+.dap-filters .picker.picker-sm { flex: 0 1 170px; min-width: 140px; }
 .dap-filters .picker-btn { width: 100%; min-width: 0; max-width: none; }
 .dap-filters input { flex: 1 1 220px; max-width: 320px; height: 32px; }
 .picker-btn {
@@ -1202,6 +1203,13 @@ code {
                 </button>
                 <div id="dapPickerMenu" class="picker-menu" hidden></div>
               </div>
+              <div id="dapRombelWrap" class="picker picker-sm" hidden>
+                <button id="btnDapRombel" class="picker-btn" type="button">
+                  <span id="dapRombelLabel">Semua Kelas</span>
+                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="dapRombelMenu" class="picker-menu" hidden></div>
+              </div>
               <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
               <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
             </div>
@@ -1327,6 +1335,9 @@ code {
   var dapResource = 'sekolah';
   var dapSelectedClient = '';
   var dapSchools = [];
+  var dapRombels = [];
+  var dapRombelsClient = '';
+  var dapSelectedRombel = '';
   var dapPage = 1;
   var DAP_PAGE_SIZE = 50;
   var clientPage = 1;
@@ -1751,10 +1762,53 @@ code {
     $('dapPickerMenu').innerHTML = items;
   }
 
+  function renderDapRombelPicker() {
+    var show = dapResource === 'peserta-didik' && !!dapSelectedClient;
+    if ($('dapRombelWrap')) $('dapRombelWrap').hidden = !show;
+    if (!show) return;
+    var cur = dapRombels.find(function (r) { return r.rombongan_belajar_id === dapSelectedRombel; });
+    $('dapRombelLabel').textContent = cur ? cur.nama : 'Semua Kelas';
+    var items = '<button class="picker-opt' + (!dapSelectedRombel ? ' is-active' : '') + '" type="button" data-pick-rombel=""><span>Semua Kelas</span></button>';
+    items += dapRombels.map(function (r) {
+      var act = r.rombongan_belajar_id === dapSelectedRombel ? ' is-active' : '';
+      return '<button class="picker-opt' + act + '" type="button" data-pick-rombel="' + esc(r.rombongan_belajar_id) + '"><span>' + esc(r.nama || '-') + '</span><small>' + esc(r.jumlah_anggota || 0) + ' siswa</small></button>';
+    }).join('');
+    $('dapRombelMenu').innerHTML = items;
+  }
+
+  async function ensureDapRombels(cid) {
+    if (!cid) {
+      dapRombels = [];
+      dapRombelsClient = '';
+      dapSelectedRombel = '';
+      renderDapRombelPicker();
+      return;
+    }
+    if (dapRombelsClient === cid) {
+      renderDapRombelPicker();
+      return;
+    }
+    dapRombelsClient = cid;
+    dapSelectedRombel = '';
+    try {
+      var r = await api('/api/dapodik/rombel?limit=200&client_id=' + encodeURIComponent(cid), { method: 'GET' });
+      dapRombels = r.rows || [];
+    } catch (_) {
+      dapRombels = [];
+    }
+    renderDapRombelPicker();
+  }
+
   async function loadDapodikPreview() {
     var res = dapResource;
     var cid = dapSelectedClient;
     var q = $('dapFilterQ').value.trim();
+
+    if (res === 'peserta-didik' && cid) {
+      await ensureDapRombels(cid);
+    } else {
+      renderDapRombelPicker();
+    }
 
     // Tab selain Sekolah wajib pilih Client ID / Sekolah dulu (0 query D1 sebelum dipilih)
     if (res !== 'sekolah' && !cid) {
@@ -1767,7 +1821,8 @@ code {
     }
 
     var offset = (dapPage - 1) * DAP_PAGE_SIZE;
-    var qs = '?limit=' + DAP_PAGE_SIZE + '&offset=' + offset + (cid ? '&client_id=' + encodeURIComponent(cid) : '') + (q ? '&q=' + encodeURIComponent(q) : '');
+    var rombelQs = (res === 'peserta-didik' && dapSelectedRombel) ? '&rombel_id=' + encodeURIComponent(dapSelectedRombel) : '';
+    var qs = '?limit=' + DAP_PAGE_SIZE + '&offset=' + offset + (cid ? '&client_id=' + encodeURIComponent(cid) : '') + rombelQs + (q ? '&q=' + encodeURIComponent(q) : '');
     try {
       var j = await api('/api/dapodik/' + encodeURIComponent(res) + qs, { method: 'GET' });
       lastPreviewData = j;
@@ -2092,21 +2147,44 @@ code {
   });
   $('btnDapPicker').addEventListener('click', function (e) {
     e.stopPropagation();
+    if ($('dapRombelMenu')) $('dapRombelMenu').hidden = true;
     $('dapPickerMenu').hidden = !$('dapPickerMenu').hidden;
   });
   $('dapPickerMenu').addEventListener('click', function (e) {
     var opt = e.target.closest('button[data-pick]');
     if (!opt) return;
     dapSelectedClient = opt.getAttribute('data-pick') || '';
+    dapSelectedRombel = '';
+    dapRombelsClient = '';
     dapPage = 1;
     $('dapPickerMenu').hidden = true;
     renderDapPicker();
     loadDapodikPreview();
   });
+  if ($('btnDapRombel')) {
+    $('btnDapRombel').addEventListener('click', function (e) {
+      e.stopPropagation();
+      if ($('dapPickerMenu')) $('dapPickerMenu').hidden = true;
+      $('dapRombelMenu').hidden = !$('dapRombelMenu').hidden;
+    });
+  }
+  if ($('dapRombelMenu')) {
+    $('dapRombelMenu').addEventListener('click', function (e) {
+      var opt = e.target.closest('button[data-pick-rombel]');
+      if (!opt) return;
+      dapSelectedRombel = opt.getAttribute('data-pick-rombel') || '';
+      dapPage = 1;
+      $('dapRombelMenu').hidden = true;
+      renderDapRombelPicker();
+      loadDapodikPreview();
+    });
+  }
   $('dapPreviewBody').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-view-school]');
     if (!btn) return;
     dapSelectedClient = btn.getAttribute('data-view-school') || '';
+    dapSelectedRombel = '';
+    dapRombelsClient = '';
     renderDapPicker();
     setDapTab('peserta-didik');
     loadDapodikPreview();
@@ -2155,7 +2233,10 @@ code {
     }
   });
   document.addEventListener('click', function (e) {
-    if (!e.target.closest('.picker') && $('dapPickerMenu')) $('dapPickerMenu').hidden = true;
+    if (!e.target.closest('.picker')) {
+      if ($('dapPickerMenu')) $('dapPickerMenu').hidden = true;
+      if ($('dapRombelMenu')) $('dapRombelMenu').hidden = true;
+    }
   });
 
   window.addEventListener('hashchange', function () {

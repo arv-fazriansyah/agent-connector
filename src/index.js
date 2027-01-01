@@ -1278,7 +1278,7 @@ export default {
 
       // Cek 1 baris versi terbaru (ETag / 304 / Edge Cache berversi -> 0 full D1 read jika tidak berubah)
       const verTag = await getDapodikVersionTag(env.DAPODIK_DB, { clientId: clientIdParam, npsn: npsnParam });
-      const etag = verTag ? `W/"d1-${verTag}-${resource}"` : '';
+      const etag = verTag ? `W/"d1-v3-${verTag}-${resource}"` : '';
       if (etag && headers.get('if-none-match') === etag) {
         return new Response(null, {
           status: 304,
@@ -1288,7 +1288,7 @@ export default {
 
       const cache = caches?.default;
       const cacheKey = verTag
-        ? new Request(`${url.origin}/__cache/dapodik/v2/${verTag}${url.pathname}${url.search}`)
+        ? new Request(`${url.origin}/__cache/dapodik/v3/${verTag}${url.pathname}${url.search}`)
         : null;
       if (cache && cacheKey) {
         try {

@@ -694,7 +694,7 @@ export async function queryDapodikResource(db, resource, params = {}) {
   } else if (resource === 'peserta-didik') {
     table = 'dapodik_peserta_didik';
     cols = 'client_id, peserta_didik_id, registrasi_id, nisn, nipd, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, agama, rombongan_belajar_id, nama_rombel, tingkat_pendidikan, semester_id, updated_at';
-    orderBy = 'nama ASC';
+    orderBy = 'CASE WHEN CAST(tingkat_pendidikan AS INTEGER) > 0 THEN CAST(tingkat_pendidikan AS INTEGER) ELSE 999 END ASC, nama_rombel ASC, nama ASC';
     if (nisn) {
       where.push('nisn = ?');
       binds.push(nisn);
@@ -710,7 +710,7 @@ export async function queryDapodikResource(db, resource, params = {}) {
   } else if (resource === 'rombel') {
     table = 'dapodik_rombel';
     cols = 'client_id, rombongan_belajar_id, nama, tingkat_pendidikan_id, semester_id, ptk_id, ptk_nama, kurikulum, jumlah_anggota, updated_at';
-    orderBy = 'nama ASC';
+    orderBy = 'CASE WHEN CAST(tingkat_pendidikan_id AS INTEGER) > 0 THEN CAST(tingkat_pendidikan_id AS INTEGER) ELSE 999 END ASC, nama ASC';
     if (q) {
       where.push('(nama LIKE ? OR ptk_nama LIKE ?)');
       binds.push(`%${q}%`, `%${q}%`);

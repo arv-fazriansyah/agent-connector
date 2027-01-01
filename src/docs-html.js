@@ -139,8 +139,6 @@ pre {
   cursor: pointer;
 }
 .copy-btn:hover { background: #27272a; }
-ul { margin: 0; padding-left: 18px; color: #3f3f46; font-size: 13px; }
-li { margin-bottom: 4px; }
 </style>
 </head>
 <body>
@@ -223,15 +221,6 @@ li { margin-bottom: 4px; }
       <pre id="exCode"></pre>
       <button class="copy-btn" type="button" data-copy="exCode">Salin</button>
     </div>
-  </div>
-
-  <div class="card">
-    <h2>Cache &amp; ETag</h2>
-    <ul>
-      <li>Server otomatis menyertakan header <code>ETag</code> dan memakai Cloudflare Edge Cache berversi.</li>
-      <li>Kirim <code>If-None-Match: &lt;etag&gt;</code> untuk menerima <code>304 Not Modified</code> saat data belum berubah.</li>
-      <li>Setiap kali ada data baru dari Dapodik atau tarik data manual, cache otomatis diperbarui.</li>
-    </ul>
   </div>
 </div>
 

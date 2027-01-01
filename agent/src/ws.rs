@@ -205,7 +205,7 @@ async fn connect_once(cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> Resu
                     }
                     Some(Ok(Message::Close(_))) => {
                         log("ws", "server closed");
-                        return Ok(());
+                        return Err("Koneksi ditutup server".to_string());
                     }
                     Some(Ok(Message::Ping(data))) => {
                         write.send(Message::Pong(data)).await.map_err(|e| format!("pong gagal: {e}"))?;

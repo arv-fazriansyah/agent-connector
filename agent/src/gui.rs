@@ -391,6 +391,17 @@ fn handle_ipc(
                         let cid = config::generate_client_id();
                         config::enroll(&worker_url, &input, &cid)?
                     };
+                    // Hanya warisi token/NPSN Dapodik lama jika mengganti license pada client_id yang SAMA.
+                    if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
+                        if prev.client_id == cfg.client_id {
+                            if cfg.dapodik_npsn.is_empty() {
+                                cfg.dapodik_npsn = prev.dapodik_npsn.clone();
+                            }
+                            if dtok.is_empty() {
+                                cfg.dapodik_token = prev.dapodik_token.clone();
+                            }
+                        }
+                    }
                     if !dtok.is_empty() {
                         // Validasi live Token Dapodik jika diisi (opsional: dilewati bila kosong)
                         let npsn = if !cfg.dapodik_npsn.trim().is_empty() {
@@ -400,13 +411,7 @@ fn handle_ipc(
                         };
                         crate::dapodik::verify_token(&cfg.dapodik_base_url, npsn, &dtok)?;
                         cfg.dapodik_token = dtok;
-                    } else if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
-                        cfg.dapodik_token = prev.dapodik_token.clone();
-                    }
-                    if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
-                        if cfg.dapodik_npsn.is_empty() {
-                            cfg.dapodik_npsn = prev.dapodik_npsn.clone();
-                        }
+                        crate::dapodik::clear_hashes_for_client(&cfg.client_id);
                     }
                     config::save_config(&cfg)?;
                     Ok(cfg)

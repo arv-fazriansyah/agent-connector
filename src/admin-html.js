@@ -403,7 +403,8 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
 }
 .btn-destructive:hover:not(:disabled) { background: var(--destructive); color: var(--destructive-foreground); border-color: var(--destructive); }
 .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
-.btn-xs { height: 26px; padding: 0 8px; font-size: 11.5px; border-radius: 5px; }
+.btn-xs { height: 26px; padding: 0 7px; font-size: 11.5px; border-radius: 5px; }
+.btn-revoke { min-width: 70px; }
 .btn-icon { width: 32px; height: 32px; padding: 0; }
 .btn-full { width: 100%; }
 
@@ -602,12 +603,12 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
   border-radius: 8px;
   overflow-x: auto;
 }
-.table-box td .actions { flex-wrap: nowrap; gap: 5px; }
+.table-box td .actions { flex-wrap: nowrap; gap: 4px; }
 .nowrap { white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th {
   text-align: left;
-  padding: 10px 12px;
+  padding: 9px 10px;
   font-size: 12px;
   font-weight: 500;
   color: var(--muted-foreground);
@@ -616,7 +617,7 @@ th {
   white-space: nowrap;
 }
 td {
-  padding: 10px 12px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -1551,7 +1552,7 @@ code {
           '<button class="btn btn-xs" data-act="detail" data-id="' + id + '">Detail</button>' +
           '<button class="btn btn-xs" data-act="copyid" data-id="' + id + '">Kirim</button>' +
           '<button class="btn btn-xs" data-act="reset-device" data-id="' + id + '"' + (dev ? '' : ' disabled') + '>Reset PC</button>' +
-          '<button class="btn btn-xs" data-act="revoke" data-id="' + id + '">' + (c.revoked ? 'Unrevoke' : 'Revoke') + '</button>' +
+          '<button class="btn btn-xs btn-revoke" data-act="revoke" data-id="' + id + '">' + (c.revoked ? 'Unrevoke' : 'Revoke') + '</button>' +
           '<button class="btn btn-xs btn-destructive" data-act="delete" data-id="' + id + '">Hapus</button>' +
         '</div></td>' +
       '</tr>';

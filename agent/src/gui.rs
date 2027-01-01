@@ -49,7 +49,7 @@ enum IpcCmd {
     Ready,
     Toggle,
     Copy { text: String },
-    SaveDapodik { token: String },
+    SaveDapodik { npsn: String, token: String },
     Activate { license: String, dapodik_token: String },
 }
 
@@ -217,6 +217,7 @@ fn build_state_js(shared_cfg: &Arc<Mutex<Option<Config>>>, ctl: &WsControl) -> S
         "running": ctl.is_running(),
         "wsState": ctl.state.load(Ordering::Relaxed),
         "clientId": cfg_opt.as_ref().map(|c| c.client_id.as_str()).unwrap_or(""),
+        "dapodikNpsn": cfg_opt.as_ref().map(|c| c.dapodik_npsn.as_str()).unwrap_or(""),
         "dapodikToken": cfg_opt.as_ref().map(|c| c.dapodik_token.as_str()).unwrap_or(""),
         "lastError": last_err,
     });
@@ -275,11 +276,13 @@ fn handle_ipc(
             }
             let _ = proxy.send_event(UserEvent::PushState);
         }
-        IpcCmd::SaveDapodik { token } => {
+        IpcCmd::SaveDapodik { npsn, token } => {
+            let new_npsn = npsn.trim().to_string();
             let new_tok = token.trim().to_string();
             let save_res = {
                 let mut guard = shared_cfg.lock().unwrap();
                 if let Some(c) = guard.as_mut() {
+                    c.dapodik_npsn = new_npsn.clone();
                     c.dapodik_token = new_tok.clone();
                     Some(config::save_config(c))
                 } else {
@@ -289,13 +292,17 @@ fn handle_ipc(
             if let Some(res) = save_res {
                 match res {
                     Ok(_) => {
-                        if new_tok.is_empty() {
-                            let _ = proxy.send_event(UserEvent::Toast(true, "Token Dapodik dihapus.".to_string()));
+                        if new_tok.is_empty() && new_npsn.is_empty() {
+                            let _ = proxy.send_event(UserEvent::Toast(true, "Data Dapodik dihapus.".to_string()));
+                        } else if new_npsn.is_empty() {
+                            let _ = proxy.send_event(UserEvent::Toast(false, "Disimpan, tapi NPSN wajib diisi.".to_string()));
+                        } else if new_tok.is_empty() {
+                            let _ = proxy.send_event(UserEvent::Toast(false, "Disimpan, tapi Token Dapodik kosong.".to_string()));
                         } else {
                             ctl.reconnect();
                             let _ = proxy.send_event(UserEvent::Toast(
                                 true,
-                                "Token Dapodik disimpan & sync dipicu.".to_string(),
+                                "NPSN & Token Dapodik disimpan & sync dipicu.".to_string(),
                             ));
                         }
                     }
@@ -337,6 +344,11 @@ fn handle_ipc(
                         cfg.dapodik_token = dtok;
                     } else if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
                         cfg.dapodik_token = prev.dapodik_token.clone();
+                    }
+                    if let Some(prev) = shared_cfg.lock().unwrap().as_ref() {
+                        if cfg.dapodik_npsn.is_empty() {
+                            cfg.dapodik_npsn = prev.dapodik_npsn.clone();
+                        }
                     }
                     config::save_config(&cfg)?;
                     Ok(cfg)

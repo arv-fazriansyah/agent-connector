@@ -11,7 +11,7 @@ const ENDPOINTS: &[&str] = &[
     "getSekolah",
     "getPesertaDidik",
     "getRombonganBelajar",
-    "getPTK",
+    "getGtk",
     "getPengguna",
 ];
 
@@ -47,6 +47,7 @@ pub fn payload_hash(val: &Value) -> String {
 /// - `force = true` (tombol manual "Tarik Data" di Admin): paksa upload ulang semua endpoint.
 pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<String, String> {
     let base = cfg.dapodik_base_url.trim().trim_end_matches('/');
+    let npsn = cfg.dapodik_npsn.trim();
     let dtok = cfg.dapodik_token.trim();
     let upload_url = format!("{}/agent/dapodik/upload", cfg.worker_url.trim().trim_end_matches('/'));
     let device_id = crate::winmod::machine_device_id();
@@ -56,8 +57,14 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<St
         .timeout(Duration::from_secs(60))
         .build();
 
-    if base.is_empty() || dtok.is_empty() {
-        let err = "Token Dapodik belum diset di agent".to_string();
+    if base.is_empty() || dtok.is_empty() || npsn.is_empty() {
+        let err = if dtok.is_empty() {
+            "Token Dapodik belum diset di agent".to_string()
+        } else if npsn.is_empty() {
+            "NPSN Dapodik belum diset di agent".to_string()
+        } else {
+            "URL Dapodik kosong".to_string()
+        };
         if force {
             let _ = post_finish(&http, &upload_url, &cfg.client_token, &device_id, trigger, "error", &Map::new(), &[err.clone()]);
         }
@@ -71,7 +78,7 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<St
     let mut skipped = 0usize;
 
     for ep in ENDPOINTS {
-        let local_url = format!("{base}/{ep}");
+        let local_url = format!("{base}/{ep}?npsn={npsn}");
         let hash_key = format!("{}:{ep}", cfg.client_id);
         match fetch_one(&http, &local_url, dtok) {
             Ok(val) => {
@@ -139,7 +146,14 @@ fn fetch_one(http: &ureq::Agent, url: &str, token: &str) -> Result<Value, String
         .call()
         .map_err(|e| format!("{e}"))?;
     let body = resp.into_string().map_err(|e| format!("baca body: {e}"))?;
-    serde_json::from_str::<Value>(&body).map_err(|e| format!("json tidak valid: {e}"))
+    let clean = body.trim_start_matches('\u{feff}').trim();
+    if clean.is_empty() {
+        return Err("respons kosong dari Dapodik (cek NPSN & Token)".to_string());
+    }
+    serde_json::from_str::<Value>(clean).map_err(|e| {
+        let preview: String = clean.chars().take(60).collect();
+        format!("json tidak valid: {e} (awal: '{preview}')")
+    })
 }
 
 fn post_json(http: &ureq::Agent, url: &str, client_token: &str, device_id: &str, payload: &Value) -> Result<Value, String> {

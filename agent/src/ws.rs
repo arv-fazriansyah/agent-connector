@@ -347,6 +347,7 @@ mod tests {
             client_token: format!("pc-001.{sig}"),
             app_id: String::new(),
             dapodik_base_url: String::new(),
+            dapodik_npsn: String::new(),
             dapodik_token: String::new(),
         };
 
@@ -371,6 +372,7 @@ mod tests {
             client_token: format!("pc-001.{sig}"),
             app_id: String::new(),
             dapodik_base_url: String::new(),
+            dapodik_npsn: String::new(),
             dapodik_token: String::new(),
         };
         assert!(build_ws_request(&cfg).is_err());

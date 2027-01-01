@@ -288,9 +288,10 @@
       <div id="errLine" class="err-line hidden"></div>
       <div class="divider"></div>
 
-      <label class="field-label" for="dapodikInput">Token Dapodik</label>
+      <label class="field-label" for="dapodikInput">WebService Dapodik (NPSN &amp; Token)</label>
       <div class="row">
-        <input id="dapodikInput" type="text" placeholder="Tempel token Dapodik..." autocomplete="off">
+        <input id="npsnInput" type="text" placeholder="NPSN..." style="flex:0 0 92px;width:92px" autocomplete="off">
+        <input id="dapodikInput" type="text" placeholder="Token Dapodik..." autocomplete="off">
         <button id="btnSaveDapodik" class="btn btn-primary btn-save" type="button">Simpan</button>
       </div>
 
@@ -330,7 +331,7 @@
 
 <script>
 (function () {
-  var state = { hasConfig: false, running: false, wsState: 0, clientId: '', dapodikToken: '', lastError: '' };
+  var state = { hasConfig: false, running: false, wsState: 0, clientId: '', dapodikNpsn: '', dapodikToken: '', lastError: '' };
   var changing = false;
   var activating = false;
   var dapodikTouched = false;
@@ -387,11 +388,21 @@
     }
 
     $('clientIdText').textContent = state.clientId || '-';
-    var hasDap = !!(state.dapodikToken && state.dapodikToken.trim());
-    $('dapodikStatus').className = hasDap ? 'dapodik-ok' : 'dapodik-off';
-    $('dapodikStatus').textContent = hasDap ? 'Token aktif' : 'Belum diset';
+    var hasTok = !!(state.dapodikToken && state.dapodikToken.trim());
+    var hasNpsn = !!(state.dapodikNpsn && state.dapodikNpsn.trim());
+    if (hasTok && hasNpsn) {
+      $('dapodikStatus').className = 'dapodik-ok';
+      $('dapodikStatus').textContent = 'Aktif (' + state.dapodikNpsn.trim() + ')';
+    } else if (hasTok) {
+      $('dapodikStatus').className = 'dapodik-off';
+      $('dapodikStatus').textContent = 'NPSN belum diset';
+    } else {
+      $('dapodikStatus').className = 'dapodik-off';
+      $('dapodikStatus').textContent = 'Belum diset';
+    }
 
     if (!dapodikTouched) {
+      $('npsnInput').value = state.dapodikNpsn || '';
       $('dapodikInput').value = state.dapodikToken || '';
     }
 
@@ -412,6 +423,7 @@
     }
   }
 
+  $('npsnInput').addEventListener('input', function () { dapodikTouched = true; });
   $('dapodikInput').addEventListener('input', function () { dapodikTouched = true; });
 
   $('btnCopy').addEventListener('click', function () {
@@ -435,7 +447,7 @@
 
   $('btnSaveDapodik').addEventListener('click', function () {
     dapodikTouched = false;
-    post({ cmd: 'save_dapodik', token: $('dapodikInput').value.trim() });
+    post({ cmd: 'save_dapodik', npsn: $('npsnInput').value.trim(), token: $('dapodikInput').value.trim() });
   });
 
   $('btnToggle').addEventListener('click', function () {

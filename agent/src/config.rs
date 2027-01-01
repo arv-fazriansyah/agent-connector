@@ -66,6 +66,8 @@ pub struct Config {
     /// Base URL Web Service Dapodik lokal, mis. http://localhost:5774/WebService/
     /// Default otomatis: `DEFAULT_DAPODIK_BASE_URL`.
     pub dapodik_base_url: String,
+    /// NPSN sekolah untuk query `?npsn=...` pada WebService Dapodik lokal
+    pub dapodik_npsn: String,
     /// Token Web Service Dapodik lokal
     pub dapodik_token: String,
 }
@@ -82,6 +84,7 @@ fn build_config(
     let mut file_client_token = None;
     let mut file_app_id = None;
     let mut file_dapodik_base_url = None;
+    let mut file_dapodik_npsn = None;
     let mut file_dapodik_token = None;
     if let Some(content) = file_content {
         let clean = content.trim_start_matches('\u{feff}');
@@ -94,6 +97,7 @@ fn build_config(
             .and_then(|v| v.as_str())
             .map(|s| s.trim().trim_end_matches('/').to_string())
             .filter(|s| !s.is_empty());
+        file_dapodik_npsn = parsed.get("dapodik_npsn").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
         file_dapodik_token = parsed.get("dapodik_token").and_then(|v| v.as_str()).map(|s| s.trim().to_string());
     }
 
@@ -122,6 +126,11 @@ fn build_config(
         .or(file_dapodik_base_url.map(|s| s.trim().trim_end_matches('/').to_string()))
         .unwrap_or_else(|| DEFAULT_DAPODIK_BASE_URL.to_string());
 
+    let dapodik_npsn = env::var("DAPODIK_NPSN").ok().filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string())
+        .or(file_dapodik_npsn)
+        .unwrap_or_default();
+
     let dapodik_token = env::var("DAPODIK_TOKEN").ok().filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().to_string())
         .or(file_dapodik_token)
@@ -133,6 +142,7 @@ fn build_config(
         client_token,
         app_id,
         dapodik_base_url,
+        dapodik_npsn,
         dapodik_token,
     })
 }
@@ -240,6 +250,7 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
     } else {
         Some(DEFAULT_DAPODIK_BASE_URL.to_string())
     };
+    let dapodik_npsn = cfg.dapodik_npsn.trim();
     let dapodik_token = cfg.dapodik_token.trim();
 
     let mut json = serde_json::json!({
@@ -249,6 +260,9 @@ pub fn save_config(cfg: &Config) -> Result<std::path::PathBuf, String> {
         "app_id": cfg.app_id,
         "dapodik_base_url": dapodik_base_url.as_deref().unwrap_or(DEFAULT_DAPODIK_BASE_URL),
     });
+    if !dapodik_npsn.is_empty() {
+        json["dapodik_npsn"] = serde_json::Value::String(dapodik_npsn.to_string());
+    }
     if !dapodik_token.is_empty() {
         json["dapodik_token"] = serde_json::Value::String(dapodik_token.to_string());
     }
@@ -276,6 +290,7 @@ pub fn config_from_token(token: &str) -> Result<Config, String> {
         client_token: token,
         app_id: String::new(),
         dapodik_base_url: DEFAULT_DAPODIK_BASE_URL.to_string(),
+        dapodik_npsn: String::new(),
         dapodik_token: String::new(),
     })
 }
@@ -315,6 +330,7 @@ pub fn enroll(worker_url: &str, enroll_code: &str, client_id: &str) -> Result<Co
         client_token: token,
         app_id: String::new(),
         dapodik_base_url: DEFAULT_DAPODIK_BASE_URL.to_string(),
+        dapodik_npsn: String::new(),
         dapodik_token: String::new(),
     };
     // validasi token bisa diparse

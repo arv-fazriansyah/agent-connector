@@ -4,6 +4,7 @@ export const VALID_ENDPOINTS = new Set([
   'getSekolah',
   'getPesertaDidik',
   'getRombonganBelajar',
+  'getGtk',
   'getPTK',
   'getPengguna',
 ]);
@@ -267,7 +268,7 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
     return { count: rows.length, written: stmts.length };
   }
 
-  if (endpoint === 'getPTK') {
+  if (endpoint === 'getGtk' || endpoint === 'getPTK') {
     const existingMap = await loadExistingRawMap(db, 'dapodik_ptk', 'ptk_id', clientId);
     let idx = 0;
     const incoming = rows.map((r) => {

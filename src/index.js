@@ -1102,7 +1102,8 @@ export default {
           if (env.DAPODIK_DB) {
             try { dapodik = await getClientDapodikStatus(env.DAPODIK_DB, clientId); } catch {}
           }
-          return new Response(JSON.stringify({ ok: true, client: gj.client, status: sj, dapodik }), { headers: { 'content-type': 'application/json' } });
+          const token = env.AGENT_SECRET ? await signClientToken(env.AGENT_SECRET, clientId) : '';
+          return new Response(JSON.stringify({ ok: true, client: gj.client, status: sj, dapodik, token }), { headers: { 'content-type': 'application/json' } });
         }
 
         if (request.method === 'POST' && action === 'revoke') {

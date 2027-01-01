@@ -1856,16 +1856,38 @@ code {
         var dapText = dp.has_data
           ? esc(dp.sekolah || 'Ada data') + ' — Siswa: ' + (cnt.peserta_didik || 0) + ', Rombel: ' + (cnt.rombel || 0) + ', PTK: ' + (cnt.ptk || 0)
           : '<span class="muted">Belum ada data</span>';
+        var tok = j.token || '';
         $('detailTitle').textContent = 'Detail Client: ' + id;
         $('detailContent').innerHTML =
           '<div class="detail-grid">' +
             '<div class="detail-k">Status</div><div class="detail-v">' + statusHtml + '</div>' +
             '<div class="detail-k">Client ID</div><div class="detail-v"><code>' + esc(cl.client_id || id) + '</code></div>' +
+            (tok ? '<div class="detail-k">Token Lisensi</div><div class="detail-v" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><code style="letter-spacing:1px">••••••••••••</code><button id="btnCopyDetailToken" class="btn btn-xs" type="button">Salin Token</button></div>' : '') +
             '<div class="detail-k">Versi Agent</div><div class="detail-v">' + (cl.agent_version ? '<code>v' + esc(String(cl.agent_version).replace(/^v/i, '')) + '</code>' : '<span class="muted">-</span>') + '</div>' +
             '<div class="detail-k">Device ID</div><div class="detail-v">' + (st.device_id ? '<code>' + esc(st.device_id) + '</code>' : '<span class="muted">Belum terkunci</span>') + '</div>' +
             '<div class="detail-k">Terakhir Aktif</div><div class="detail-v">' + esc(fmtTime(cl.last_seen_at)) + '</div>' +
             '<div class="detail-k">Data Dapodik</div><div class="detail-v">' + dapText + '</div>' +
           '</div>';
+        var copyBtn = $('btnCopyDetailToken');
+        if (copyBtn && tok) {
+          copyBtn.addEventListener('click', function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(tok).then(function () {
+                showToast('Token lisensi disalin!', 'ok');
+              }).catch(function () {
+                showToast('Gagal menyalin token', 'err');
+              });
+            } else {
+              var ta = document.createElement('textarea');
+              ta.value = tok;
+              document.body.appendChild(ta);
+              ta.select();
+              try { document.execCommand('copy'); showToast('Token lisensi disalin!', 'ok'); }
+              catch (_) { showToast('Gagal menyalin token', 'err'); }
+              document.body.removeChild(ta);
+            }
+          });
+        }
         $('detailModal').hidden = false;
       }
       if (act === 'reset-device') {

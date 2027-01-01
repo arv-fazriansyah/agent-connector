@@ -2136,7 +2136,7 @@ code {
     var logs = $('dapLogsBody')._logs || [];
     var item = logs[Number(btn.getAttribute('data-copy-err'))];
     if (!item || !item.errors || !item.errors.length) return;
-    var text = 'Client: ' + item.client_id + ' (' + fmtTime(item.synced_at) + ')\n' + item.errors.join('\n');
+    var text = 'Client: ' + item.client_id + ' (' + fmtTime(item.synced_at) + ')\\n' + item.errors.join('\\n');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
         showToast('Error log disalin!', 'ok');

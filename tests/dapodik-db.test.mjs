@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractRows, parseWibHours, currentWibSlot, diffRowsByRawJson } from '../src/dapodik-db.js';
+import { extractRows, parseWibHours, currentWibSlot, diffRowsByRawJson, isEkskulRombel } from '../src/dapodik-db.js';
 
 test('extractRows menangani { rows: [...] }, { rows: {...} }, array, dan objek tunggal', () => {
   assert.deepEqual(extractRows({ results: 2, rows: [{ id: 1 }, { id: 2 }] }), [{ id: 1 }, { id: 2 }]);
@@ -38,4 +38,10 @@ test('diffRowsByRawJson hanya upsert baris baru/berubah dan delete pk yang hilan
   const { toUpsert, toDelete } = diffRowsByRawJson(existing, incoming);
   assert.deepEqual(toUpsert.map((x) => x.pk), ['id-2', 'id-4']);
   assert.deepEqual(toDelete, ['id-3']);
+});
+
+test('isEkskulRombel menyaring rombel ekstrakurikuler (jenis_rombel 51) dan meloloskan kelas reguler', () => {
+  assert.equal(isEkskulRombel({ nama: 'pramuka', jenis_rombel: '51', jenis_rombel_str: 'Ekstrakurikuler' }), true);
+  assert.equal(isEkskulRombel({ nama: 'paskibra', jenis_rombel: 51 }), true);
+  assert.equal(isEkskulRombel({ nama: 'kelas 1', jenis_rombel: '1', jenis_rombel_str: 'Kelas' }), false);
 });

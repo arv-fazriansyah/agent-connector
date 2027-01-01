@@ -94,6 +94,16 @@ async function runChunkedBatch(db, statements) {
 }
 
 /**
+ * True bila baris rombel adalah Ekstrakurikuler (jenis_rombel = 51 / "Ekstrakurikuler").
+ */
+export function isEkskulRombel(row) {
+  if (!row || typeof row !== 'object') return false;
+  const jenis = s(row.jenis_rombel);
+  const jenisStr = s(row.jenis_rombel_str).toLowerCase();
+  return jenis === '51' || jenisStr.includes('ekstra');
+}
+
+/**
  * Helper Row-Level Diff: bandingkan baris baru vs `existingMap (pk -> raw_json)` di D1.
  * Hanya menghasilkan statement INSERT OR REPLACE untuk baris baru/berubah, dan DELETE
  * untuk pk yang hilang -> ubah 1 siswa dari 1.000 siswa = 1 D1 write (bukan 2.000!).
@@ -228,8 +238,9 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
 
   if (endpoint === 'getRombonganBelajar') {
     const existingMap = await loadExistingRawMap(db, 'dapodik_rombel', 'rombongan_belajar_id', clientId);
+    const filteredRows = rows.filter((r) => !isEkskulRombel(r));
     let idx = 0;
-    const incoming = rows.map((r) => {
+    const incoming = filteredRows.map((r) => {
       idx += 1;
       return { pk: pick(r, 'rombongan_belajar_id') || `row-${idx}`, row: r, raw: JSON.stringify(r) };
     });
@@ -265,7 +276,7 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
       );
     }
     await runChunkedBatch(db, stmts);
-    return { count: rows.length, written: stmts.length };
+    return { count: filteredRows.length, written: stmts.length };
   }
 
   if (endpoint === 'getGtk' || endpoint === 'getPTK') {

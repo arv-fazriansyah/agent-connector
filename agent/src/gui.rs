@@ -40,6 +40,7 @@ enum UserEvent {
     PushState,
     Toast(bool, String),
     ActivateDone(bool, String),
+    DapodikDone(bool, String),
     Quit,
 }
 
@@ -278,34 +279,88 @@ fn handle_ipc(
         }
         IpcCmd::SaveDapodik { token } => {
             let new_tok = token.trim().to_string();
-            let save_res = {
-                let mut guard = shared_cfg.lock().unwrap();
-                if let Some(c) = guard.as_mut() {
-                    c.dapodik_token = new_tok.clone();
-                    Some(config::save_config(c))
-                } else {
-                    None
+            if new_tok.is_empty() {
+                let save_res = {
+                    let mut guard = shared_cfg.lock().unwrap();
+                    if let Some(c) = guard.as_mut() {
+                        let cid = c.client_id.clone();
+                        c.dapodik_token = String::new();
+                        crate::dapodik::clear_hashes_for_client(&cid);
+                        Some(config::save_config(c))
+                    } else {
+                        None
+                    }
+                };
+                match save_res {
+                    Some(Ok(_)) => {
+                        let _ = proxy.send_event(UserEvent::PushState);
+                        let _ = proxy.send_event(UserEvent::DapodikDone(true, "Token Dapodik dihapus.".to_string()));
+                    }
+                    Some(Err(e)) => {
+                        let _ = proxy.send_event(UserEvent::DapodikDone(false, format!("Gagal hapus: {e}")));
+                    }
+                    None => {
+                        let _ = proxy.send_event(UserEvent::DapodikDone(false, "Aktivasi lisensi terlebih dahulu.".to_string()));
+                    }
                 }
+                return;
+            }
+
+            let cfg_snapshot = shared_cfg.lock().unwrap().clone();
+            let Some(c) = cfg_snapshot else {
+                let _ = proxy.send_event(UserEvent::DapodikDone(false, "Aktivasi lisensi terlebih dahulu.".to_string()));
+                return;
             };
-            if let Some(res) = save_res {
-                match res {
-                    Ok(_) => {
-                        if new_tok.is_empty() {
-                            let _ = proxy.send_event(UserEvent::Toast(true, "Token Dapodik dihapus.".to_string()));
-                        } else {
-                            ctl.reconnect();
-                            let _ = proxy.send_event(UserEvent::Toast(
-                                true,
-                                "Token Dapodik disimpan & sync dipicu.".to_string(),
-                            ));
+            let base_url = c.dapodik_base_url.clone();
+            let npsn = if !c.dapodik_npsn.trim().is_empty() {
+                c.dapodik_npsn.clone()
+            } else {
+                c.client_id.clone()
+            };
+            let cfg_arc = shared_cfg.clone();
+            let ctl_bg = ctl.clone();
+            let proxy_bg = proxy.clone();
+            std::thread::spawn(move || {
+                match crate::dapodik::verify_token(&base_url, &npsn, &new_tok) {
+                    Ok(school_name) => {
+                        let save_res = {
+                            let mut guard = cfg_arc.lock().unwrap();
+                            if let Some(cur) = guard.as_mut() {
+                                cur.dapodik_token = new_tok.clone();
+                                crate::dapodik::clear_hashes_for_client(&cur.client_id);
+                                Some(config::save_config(cur))
+                            } else {
+                                None
+                            }
+                        };
+                        match save_res {
+                            Some(Ok(_)) => {
+                                ctl_bg.reconnect();
+                                let _ = proxy_bg.send_event(UserEvent::PushState);
+                                let _ = proxy_bg.send_event(UserEvent::DapodikDone(
+                                    true,
+                                    format!("Terhubung: {school_name}"),
+                                ));
+                            }
+                            Some(Err(e)) => {
+                                let _ = proxy_bg.send_event(UserEvent::DapodikDone(
+                                    false,
+                                    format!("Gagal simpan: {e}"),
+                                ));
+                            }
+                            None => {
+                                let _ = proxy_bg.send_event(UserEvent::DapodikDone(
+                                    false,
+                                    "Konfigurasi tidak ditemukan.".to_string(),
+                                ));
+                            }
                         }
                     }
                     Err(e) => {
-                        let _ = proxy.send_event(UserEvent::Toast(false, format!("Gagal simpan: {e}")));
+                        let _ = proxy_bg.send_event(UserEvent::DapodikDone(false, e));
                     }
                 }
-                let _ = proxy.send_event(UserEvent::PushState);
-            }
+            });
         }
         IpcCmd::Activate { license, dapodik_token } => {
             let input = license.trim().to_string();
@@ -549,6 +604,11 @@ pub fn run_gui(
             Event::UserEvent(UserEvent::ActivateDone(ok, msg)) => {
                 let msg_json = serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".to_string());
                 let js = format!("window.__onActivateDone && window.__onActivateDone({ok}, {msg_json});");
+                let _ = webview.evaluate_script(&js);
+            }
+            Event::UserEvent(UserEvent::DapodikDone(ok, msg)) => {
+                let msg_json = serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".to_string());
+                let js = format!("window.__onDapodikDone && window.__onDapodikDone({ok}, {msg_json});");
                 let _ = webview.evaluate_script(&js);
             }
             Event::UserEvent(UserEvent::Quit) => {

@@ -41,6 +41,89 @@ pub fn payload_hash(val: &Value) -> String {
     sha256_bytes(serialized.as_bytes())
 }
 
+/// Hapus cache hash lokal untuk client tertentu (saat token Dapodik dihapus/diganti).
+pub fn clear_hashes_for_client(client_id: &str) {
+    let prefix = format!("{client_id}:");
+    let mut map = load_hashes();
+    let before = map.len();
+    map.retain(|k, _| !k.starts_with(&prefix));
+    if map.len() != before {
+        save_hashes(&map);
+    }
+}
+
+/// Ekstrak nama sekolah dari respons JSON `getSekolah` Dapodik.
+pub fn extract_school_name(val: &Value) -> Option<String> {
+    let obj = match val.get("rows") {
+        Some(Value::Object(m)) => Some(m),
+        Some(Value::Array(arr)) => arr.first().and_then(|v| v.as_object()),
+        _ => val.as_object(),
+    }?;
+    let nama = obj
+        .get("nama")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty());
+    let npsn = obj
+        .get("npsn")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty());
+    match (nama, npsn) {
+        (Some(n), _) => Some(n.to_string()),
+        (None, Some(id)) => Some(format!("NPSN {id}")),
+        _ => None,
+    }
+}
+
+/// Validasi Token Dapodik secara langsung ke WebService lokal (`getSekolah?npsn=...`).
+/// Mengembalikan nama sekolah bila valid, atau pesan error singkat dalam bahasa Indonesia.
+pub fn verify_token(base_url: &str, npsn: &str, token: &str) -> Result<String, String> {
+    let base = base_url.trim().trim_end_matches('/');
+    let npsn = npsn.trim();
+    let token = token.trim();
+    if base.is_empty() {
+        return Err("URL Dapodik kosong.".to_string());
+    }
+    if npsn.is_empty() {
+        return Err("Client ID / NPSN kosong.".to_string());
+    }
+    if token.is_empty() {
+        return Err("Token Dapodik kosong.".to_string());
+    }
+
+    let http = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build();
+
+    let url = format!("{base}/getSekolah?npsn={npsn}");
+    match fetch_one(&http, &url, token) {
+        Ok(val) => {
+            if let Some(err_msg) = val.get("message").and_then(|v| v.as_str()).filter(|_| val.get("rows").is_none()) {
+                return Err(format!("Dapodik menolak: {}", err_msg.trim()));
+            }
+            if let Some(nama) = extract_school_name(&val) {
+                Ok(nama)
+            } else {
+                Err("Token Dapodik atau NPSN tidak cocok (data sekolah kosong).".to_string())
+            }
+        }
+        Err(e) => {
+            let low = e.to_lowercase();
+            if low.contains("10061") || low.contains("connection failed") || low.contains("connect error") {
+                Err("Dapodik lokal tidak aktif di localhost:5774.".to_string())
+            } else if low.contains("401") || low.contains("403") {
+                Err("Token Dapodik ditolak (tidak valid).".to_string())
+            } else if low.contains("respons kosong") || low.contains("json tidak valid") {
+                Err("Token Dapodik atau NPSN tidak valid.".to_string())
+            } else {
+                Err(format!("Gagal cek Dapodik: {e}"))
+            }
+        }
+    }
+}
+
 /// Tarik semua endpoint Dapodik lokal satu per satu lalu upload ke Worker D1 via HTTP.
 /// - `force = false` (auto/connect): bandingkan SHA-256 lokal dulu; endpoint yang tidak
 ///   berubah dilewati (0 request Worker & 0 write D1).
@@ -206,5 +289,20 @@ mod tests {
         assert_eq!(payload_hash(&a), payload_hash(&b));
         assert_ne!(payload_hash(&a), payload_hash(&c));
         assert_eq!(payload_hash(&a).len(), 64);
+    }
+
+    #[test]
+    fn extract_school_name_mendukung_object_array_dan_tolak_kosong() {
+        let obj = serde_json::json!({"rows": {"npsn": "20207517", "nama": "SD NEGERI CIPTAGUMATI"}});
+        assert_eq!(extract_school_name(&obj).as_deref(), Some("SD NEGERI CIPTAGUMATI"));
+
+        let arr = serde_json::json!({"rows": [{"npsn": "20207517", "nama": "SDN 1"}]});
+        assert_eq!(extract_school_name(&arr).as_deref(), Some("SDN 1"));
+
+        let empty = serde_json::json!({"rows": []});
+        assert_eq!(extract_school_name(&empty), None);
+
+        let err = serde_json::json!({"message": "Unauthorized"});
+        assert_eq!(extract_school_name(&err), None);
     }
 }

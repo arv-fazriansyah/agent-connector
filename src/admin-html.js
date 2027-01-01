@@ -404,7 +404,7 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
 .btn-destructive:hover:not(:disabled) { background: var(--destructive); color: var(--destructive-foreground); border-color: var(--destructive); }
 .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
 .btn-xs { height: 26px; padding: 0 7px; font-size: 11.5px; border-radius: 5px; }
-.btn-revoke { min-width: 70px; }
+.btn-revoke { width: 78px; }
 .btn-icon { width: 32px; height: 32px; padding: 0; }
 .btn-full { width: 100%; }
 

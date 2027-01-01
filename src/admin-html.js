@@ -706,6 +706,43 @@ code {
 .detail-raw { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 .detail-raw summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); user-select: none; }
 .detail-raw .code-box { margin-top: 8px; max-height: 220px; overflow-y: auto; }
+.tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.tab-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+}
+.tab-btn:hover { color: var(--foreground); }
+.tab-btn.is-active {
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+.modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .modal-body { padding: 16px 18px; max-height: 85vh; overflow-y: auto; }
 .cmd-input {
   width: 100%;
@@ -1078,16 +1115,16 @@ code {
           </div>
           <div class="toolbar">
             <div class="toolbar-left">
-              <select id="dapResSelect" class="input-sm" style="max-width:160px">
-                <option value="sekolah">Sekolah</option>
-                <option value="peserta-didik">Peserta Didik</option>
-                <option value="rombel">Rombel</option>
-                <option value="ptk">PTK</option>
-                <option value="pengguna">Pengguna</option>
-              </select>
-              <input id="dapFilterClient" class="input-sm" type="text" placeholder="Client ID..." style="max-width:150px" autocomplete="off">
+              <div id="dapTabs" class="tabs" role="tablist">
+                <button class="tab-btn is-active" type="button" data-res="sekolah">Sekolah</button>
+                <button class="tab-btn" type="button" data-res="peserta-didik">Peserta Didik</button>
+                <button class="tab-btn" type="button" data-res="rombel">Rombel</button>
+                <button class="tab-btn" type="button" data-res="ptk">PTK</button>
+                <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
+              </div>
+              <input id="dapFilterClient" class="input-sm" type="text" placeholder="Client ID..." style="max-width:140px" autocomplete="off">
               <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
-              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Muat Data</button>
+              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Muat</button>
             </div>
           </div>
           <div id="dapPreviewMeta" class="small muted" style="margin-bottom:8px"></div>
@@ -1166,6 +1203,23 @@ code {
   </div>
 </div>
 
+<!-- Confirm AlertDialog (pengganti window.confirm bawaan browser) -->
+<div id="confirmModal" class="modal-backdrop" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" style="max-width:420px">
+    <div class="modal-head">
+      <h3 id="confirmTitle">Konfirmasi</h3>
+      <button id="btnCloseConfirm" class="btn btn-ghost btn-icon" type="button">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirmMsg" style="margin:0;font-size:13.5px;color:var(--muted-foreground);line-height:1.55"></p>
+    </div>
+    <div class="modal-foot">
+      <button id="btnConfirmCancel" class="btn btn-sm" type="button">Batal</button>
+      <button id="btnConfirmOk" class="btn btn-primary btn-sm" type="button">Lanjutkan</button>
+    </div>
+  </div>
+</div>
+
 <!-- Command Palette (Ctrl+K) -->
 <div id="cmdModal" class="modal-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" style="max-width:480px">
@@ -1183,10 +1237,12 @@ code {
   var currentView = 'dashboard';
   var toastTimer = null;
   var statusFilter = 'all';
+  var dapResource = 'sekolah';
   var clientPage = 1;
   var CLIENT_PAGE_SIZE = 50;
   var lastMintedToken = '';
   var lastPreviewData = null;
+  var confirmResolver = null;
   var adminWs = null;
   var adminWsTimer = null;
   var adminWsDelay = 5000;
@@ -1575,7 +1631,7 @@ code {
   }
 
   async function loadDapodikPreview() {
-    var res = $('dapResSelect').value;
+    var res = dapResource;
     var cid = $('dapFilterClient').value.trim();
     var q = $('dapFilterQ').value.trim();
     var qs = '?limit=50' + (cid ? '&client_id=' + encodeURIComponent(cid) : '') + (q ? '&q=' + encodeURIComponent(q) : '');
@@ -1610,9 +1666,28 @@ code {
     var blob = new Blob([JSON.stringify(lastPreviewData, null, 2)], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'dapodik-' + ($('dapResSelect').value || 'data') + '.json';
+    a.download = 'dapodik-' + (dapResource || 'data') + '.json';
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  function askConfirm(opts) {
+    opts = opts || {};
+    $('confirmTitle').textContent = opts.title || 'Konfirmasi';
+    $('confirmMsg').textContent = opts.message || '';
+    $('btnConfirmOk').textContent = opts.okText || 'Lanjutkan';
+    $('btnConfirmOk').className = 'btn btn-sm ' + (opts.danger ? 'btn-destructive' : 'btn-primary');
+    $('confirmModal').hidden = false;
+    setTimeout(function () { $('btnConfirmOk').focus(); }, 10);
+    return new Promise(function (resolve) { confirmResolver = resolve; });
+  }
+  function finishConfirm(val) {
+    $('confirmModal').hidden = true;
+    if (confirmResolver) {
+      var fn = confirmResolver;
+      confirmResolver = null;
+      fn(!!val);
+    }
   }
 
   async function onAction(e) {
@@ -1655,7 +1730,13 @@ code {
         $('detailModal').hidden = false;
       }
       if (act === 'reset-device') {
-        if (!confirm('Reset kunci perangkat untuk ' + id + '? Perangkat lama akan diputus.')) return;
+        var okReset = await askConfirm({
+          title: 'Reset PC — ' + id,
+          message: 'Kunci perangkat (Device-Lock) akan dilepas dan koneksi PC lama langsung diputus. PC baru bisa memakai lisensi ini.',
+          okText: 'Reset PC',
+          danger: false
+        });
+        if (!okReset) return;
         await api('/admin/api/clients/' + encodeURIComponent(id) + '/reset-device', { method: 'POST', body: '{}' });
         showToast('Kunci perangkat direset: ' + id, 'ok');
         await loadClients();
@@ -1670,7 +1751,13 @@ code {
         await loadClients();
       }
       if (act === 'delete') {
-        if (!confirm('Hapus ' + id + ' dari registry?')) return;
+        var okDel = await askConfirm({
+          title: 'Hapus Client — ' + id,
+          message: 'Client ini beserta seluruh data Dapodik dan riwayat sinkronisasinya di D1 akan dihapus permanen.',
+          okText: 'Hapus',
+          danger: true
+        });
+        if (!okDel) return;
         await api('/admin/api/clients/' + encodeURIComponent(id) + '?clear=1', { method: 'DELETE' });
         showToast('Client dihapus: ' + id, 'ok');
         await loadClients();
@@ -1709,6 +1796,7 @@ code {
   function closeModals() {
     $('cmdModal').hidden = true;
     $('detailModal').hidden = true;
+    finishConfirm(false);
   }
 
   /* Events */
@@ -1759,6 +1847,10 @@ code {
   $('btnCloseDetail').addEventListener('click', closeModals);
   $('detailModal').addEventListener('click', function (e) { if (e.target === $('detailModal')) closeModals(); });
   $('cmdModal').addEventListener('click', function (e) { if (e.target === $('cmdModal')) closeModals(); });
+  $('btnCloseConfirm').addEventListener('click', function () { finishConfirm(false); });
+  $('btnConfirmCancel').addEventListener('click', function () { finishConfirm(false); });
+  $('btnConfirmOk').addEventListener('click', function () { finishConfirm(true); });
+  $('confirmModal').addEventListener('click', function (e) { if (e.target === $('confirmModal')) finishConfirm(false); });
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -1822,7 +1914,15 @@ code {
   if ($('btnSettingsPullAll')) $('btnSettingsPullAll').addEventListener('click', pullAllDapodik);
   $('btnDapLoad').addEventListener('click', loadDapodikPreview);
   $('btnDapExport').addEventListener('click', exportDapodikJson);
-  $('dapResSelect').addEventListener('change', loadDapodikPreview);
+  $('dapTabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-res]');
+    if (!btn) return;
+    dapResource = btn.getAttribute('data-res') || 'sekolah';
+    $('dapTabs').querySelectorAll('.tab-btn').forEach(function (b) {
+      b.classList.toggle('is-active', b === btn);
+    });
+    loadDapodikPreview();
+  });
 
   window.addEventListener('hashchange', function () {
     if (!$('appView').hidden) {

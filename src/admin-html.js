@@ -1781,7 +1781,7 @@ code {
         'peserta-didik': [['nisn','NISN'], ['nama','Nama Siswa'], ['jenis_kelamin','JK'], ['nama_rombel','Rombel']],
         'rombel': [['nama','Nama Rombel'], ['tingkat_pendidikan_id','Tingkat'], ['ptk_nama','Wali Kelas'], ['jumlah_anggota','Siswa']],
         'ekskul': [['nama','Nama Ekstrakurikuler'], ['ptk_nama','Pembina'], ['jumlah_anggota','Anggota']],
-        'ptk': [['nuptk','NUPTK'], ['nama','Nama PTK'], ['jenis_ptk','Jenis'], ['status_kepegawaian','Status']],
+        'ptk': [['nuptk','NUPTK'], ['nip','NIP'], ['nama','Nama PTK'], ['jenis_ptk','Jenis'], ['status_kepegawaian','Status']],
         'pengguna': [['username','Username'], ['nama','Nama'], ['peran','Peran']]
       };
       var cols = colsMap[res] || [];
@@ -1792,7 +1792,7 @@ code {
             return '<td><button class="btn btn-xs" type="button" data-view-school="' + esc(r.client_id) + '">Lihat Data</button></td>';
           }
           var v = r[c[0]];
-          var isCode = c[0] === 'client_id' || c[0] === 'nisn' || c[0] === 'npsn' || c[0] === 'nuptk';
+          var isCode = c[0] === 'client_id' || c[0] === 'nisn' || c[0] === 'npsn' || c[0] === 'nuptk' || c[0] === 'nip';
           return '<td>' + (isCode ? '<code>' + esc(v || '-') + '</code>' : esc(v == null || v === '' ? '-' : v)) + '</td>';
         }).join('') + '</tr>';
       }).join('') || '<tr><td colspan="' + Math.max(1, cols.length) + '" class="empty">Belum ada data.</td></tr>';

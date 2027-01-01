@@ -809,7 +809,7 @@ code {
     </div>
     <div class="login-card">
       <h1>Masuk Admin</h1>
-      <p class="sub">Masukkan password administrator untuk mengelola lisensi, notifikasi, dan Dapodik.</p>
+      <p class="sub">Masukkan password administrator.</p>
       <form id="loginForm" autocomplete="off">
         <div class="field">
           <label for="loginPass">Password</label>
@@ -902,7 +902,6 @@ code {
       <div class="page-head">
         <div>
           <h1 id="pageTitle">Dashboard</h1>
-          <p id="pageSub">Ringkasan client, auto-update, dan sinkronisasi Dapodik.</p>
         </div>
       </div>
 
@@ -915,7 +914,6 @@ code {
               <svg class="ic stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
             </div>
             <div id="statTotal" class="stat-value">0</div>
-            <div class="stat-sub">Terdaftar di registry</div>
           </div>
           <div class="stat-card">
             <div class="stat-top">
@@ -923,7 +921,6 @@ code {
               <svg class="ic stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             </div>
             <div id="statOnline" class="stat-value">0</div>
-            <div class="stat-sub">Terhubung via WebSocket</div>
           </div>
           <div class="stat-card">
             <div class="stat-top">
@@ -931,7 +928,6 @@ code {
               <svg class="ic stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
             </div>
             <div id="statOffline" class="stat-value">0</div>
-            <div class="stat-sub">Tidak sedang terhubung</div>
           </div>
           <div class="stat-card">
             <div class="stat-top">
@@ -939,17 +935,13 @@ code {
               <svg class="ic stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             </div>
             <div id="statRevoked" class="stat-value">0</div>
-            <div class="stat-sub">Lisensi dinonaktifkan</div>
           </div>
         </div>
 
         <div class="dash-grid">
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
-              <div>
-                <h2 class="card-title">Overview Dapodik</h2>
-                <p class="card-desc">Distribusi data Dapodik tersimpan di Cloudflare D1.</p>
-              </div>
+              <h2 class="card-title">Overview Dapodik</h2>
               <button class="btn btn-sm" type="button" data-goto="dapodik">Kelola</button>
             </div>
             <div id="dashBars" class="bar-list">
@@ -962,10 +954,7 @@ code {
 
           <div class="card" style="margin-bottom:0">
             <div class="card-head">
-              <div>
-                <h2 class="card-title">Client Terbaru</h2>
-                <p class="card-desc">5 client terakhir yang aktif atau terdaftar.</p>
-              </div>
+              <h2 class="card-title">Client Terbaru</h2>
               <button class="btn btn-sm" type="button" data-goto="clients">Semua</button>
             </div>
             <div id="dashRecentList" class="recent-list">
@@ -979,10 +968,7 @@ code {
       <section id="view-clients" class="view">
         <div class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title">Buat Lisensi Baru</h2>
-              <p class="card-desc">Client ID harus unik. Token HMAC dikunci otomatis ke PC pertama yang login (Device-Lock).</p>
-            </div>
+            <h2 class="card-title">Buat Lisensi Baru</h2>
           </div>
           <div class="form-row">
             <div class="field">
@@ -999,10 +985,7 @@ code {
 
         <div class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title">Daftar Client</h2>
-              <p class="card-desc">Kelola status realtime, versi agent, device-lock, dan tarik Dapodik per client.</p>
-            </div>
+            <h2 class="card-title">Daftar Client</h2>
           </div>
           <div class="toolbar">
             <div class="toolbar-left">
@@ -1037,10 +1020,7 @@ code {
       <section id="view-send" class="view">
         <div class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title">Kirim Notifikasi Toast</h2>
-              <p class="card-desc">Kosongkan Client ID untuk broadcast ke semua client. Client offline diantrekan maks 1 pesan.</p>
-            </div>
+            <h2 class="card-title">Kirim Notifikasi</h2>
           </div>
           <div class="form-grid">
             <div class="field">
@@ -1073,31 +1053,24 @@ code {
           <div class="stat-card">
             <div class="stat-top"><span class="stat-label">Sekolah</span></div>
             <div id="dapStatSekolah" class="stat-value">0</div>
-            <div class="stat-sub">Tersimpan di D1</div>
           </div>
           <div class="stat-card">
             <div class="stat-top"><span class="stat-label">Peserta Didik</span></div>
             <div id="dapStatSiswa" class="stat-value">0</div>
-            <div class="stat-sub">Total siswa aktif</div>
           </div>
           <div class="stat-card">
             <div class="stat-top"><span class="stat-label">Rombel</span></div>
             <div id="dapStatRombel" class="stat-value">0</div>
-            <div class="stat-sub">Rombongan belajar</div>
           </div>
           <div class="stat-card">
             <div class="stat-top"><span class="stat-label">PTK</span></div>
             <div id="dapStatPtk" class="stat-value">0</div>
-            <div class="stat-sub">Guru &amp; tenaga kependidikan</div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title">Preview Data D1</h2>
-              <p class="card-desc">API integrasi: <code>GET /api/dapodik/{sekolah|peserta-didik|rombel|ptk|pengguna}</code></p>
-            </div>
+            <h2 class="card-title">Data Dapodik</h2>
             <div class="actions">
               <button id="btnDapPullAll" class="btn btn-primary btn-sm" type="button">Tarik Semua Client</button>
               <button id="btnDapExport" class="btn btn-sm" type="button">Export JSON</button>
@@ -1128,10 +1101,7 @@ code {
 
         <div class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title">Riwayat Sinkronisasi</h2>
-              <p class="card-desc">30 log penarikan terakhir (disimpan 30 hari).</p>
-            </div>
+            <h2 class="card-title">Riwayat Sinkronisasi</h2>
           </div>
           <div class="table-box">
             <table>
@@ -1149,10 +1119,7 @@ code {
         <div class="settings-grid">
           <div class="card">
             <div class="card-head">
-              <div>
-                <h2 class="card-title">Auto-Update Agent</h2>
-                <p class="card-desc">Versi rilis terbaru dari GitHub Releases untuk silent auto-update semua client Windows.</p>
-              </div>
+              <h2 class="card-title">Auto-Update Agent</h2>
             </div>
             <div class="release-strip" style="margin-top:0">
               <div class="release-meta">
@@ -1169,19 +1136,14 @@ code {
 
           <div class="card">
             <div class="card-head">
-              <div>
-                <h2 class="card-title">Sinkronisasi Dapodik Otomatis</h2>
-                <p class="card-desc">Setiap agent mengecek Dapodik lokal tiap 30 menit (SHA-256 diff) dan hanya mengirim ke D1 jika ada perubahan data.</p>
-              </div>
+              <h2 class="card-title">Sinkronisasi Dapodik</h2>
             </div>
             <div class="release-strip" style="margin-top:0">
               <div class="release-meta">
-                <span class="badge badge-ok"><span class="badge-dot"></span>Smart Diff Aktif</span>
-                <span class="muted small">0 write D1 saat data tidak berubah</span>
+                <span class="badge badge-ok"><span class="badge-dot"></span>Auto Diff 30 Menit</span>
               </div>
             </div>
             <div class="settings-foot">
-              <span class="result-line">Paksa sinkronisasi penuh ke semua client sekarang:</span>
               <button id="btnSettingsPullAll" class="btn btn-primary btn-sm" type="button">Tarik Paksa Semua</button>
             </div>
           </div>
@@ -1373,7 +1335,6 @@ code {
     }
     var meta = TITLES[view] || TITLES.dashboard;
     $('pageTitle').textContent = meta[0];
-    $('pageSub').textContent = meta[1];
     if (view === 'dashboard' || view === 'clients') loadClients();
     if (view === 'dashboard') loadDapodikSummary();
     if (view === 'dapodik') { loadDapodikSummary(); loadDapodikPreview(); }

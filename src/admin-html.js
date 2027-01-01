@@ -742,31 +742,38 @@ code {
 .picker { position: relative; }
 .dap-toolbar {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
 }
-.dap-filters {
+.dap-search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  width: 100%;
+  gap: 6px;
+  flex: 1 1 240px;
+  justify-content: flex-end;
+  min-width: 220px;
 }
-.dap-filters .picker { flex: 0 1 250px; min-width: 200px; }
-.dap-filters .picker-btn { width: 100%; min-width: 0; max-width: none; }
+.dap-search input { width: 100%; max-width: 240px; height: 32px; }
 .dap-meta-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
-.dap-meta-bar .picker-btn { min-width: 150px; max-width: 200px; }
-.dap-meta-bar .picker-menu { left: auto; right: 0; min-width: 200px; }
-.dap-filters input { flex: 1 1 220px; max-width: 320px; height: 32px; }
+.dap-pickers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.dap-meta-bar .picker-btn { min-width: 150px; max-width: 240px; }
+.dap-meta-bar .picker-menu { left: auto; right: 0; min-width: 220px; }
 .picker-btn {
   height: 32px;
   min-width: 190px;
@@ -1204,7 +1211,21 @@ code {
               <button class="tab-btn" type="button" data-res="ptk">PTK</button>
               <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
             </div>
-            <div class="dap-filters">
+            <div class="dap-search">
+              <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
+              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
+            </div>
+          </div>
+          <div class="dap-meta-bar">
+            <div id="dapPreviewMeta" class="small muted"></div>
+            <div class="dap-pickers">
+              <div id="dapRombelWrap" class="picker" hidden>
+                <button id="btnDapRombel" class="picker-btn" type="button">
+                  <span id="dapRombelLabel">Semua Kelas</span>
+                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="dapRombelMenu" class="picker-menu" hidden></div>
+              </div>
               <div class="picker">
                 <button id="btnDapPicker" class="picker-btn" type="button">
                   <span id="dapPickerLabel">Pilih Sekolah</span>
@@ -1212,18 +1233,6 @@ code {
                 </button>
                 <div id="dapPickerMenu" class="picker-menu" hidden></div>
               </div>
-              <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
-              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
-            </div>
-          </div>
-          <div class="dap-meta-bar">
-            <div id="dapPreviewMeta" class="small muted"></div>
-            <div id="dapRombelWrap" class="picker" hidden>
-              <button id="btnDapRombel" class="picker-btn" type="button">
-                <span id="dapRombelLabel">Semua Kelas</span>
-                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-              </button>
-              <div id="dapRombelMenu" class="picker-menu" hidden></div>
             </div>
           </div>
           <div class="table-box">

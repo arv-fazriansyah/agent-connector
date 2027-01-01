@@ -1070,11 +1070,13 @@ export default {
         return new Response(JSON.stringify({ ok: true, clients }), { headers: { 'content-type': 'application/json' } });
       }
 
-      // POST /admin/api/clients (create/mint — tolak jika client_id sudah terdaftar)
+      // POST /admin/api/clients (create/mint — wajib NPSN 8 digit angka & tolak jika sudah terdaftar)
       if (request.method === 'POST' && url.pathname === '/admin/api/clients') {
         let body; try { body = await request.json(); } catch { return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400, headers: { 'content-type': 'application/json' } }); }
         const clientId = normalizeClientId(body?.client_id);
-        if (!clientId) return new Response(JSON.stringify({ error: 'invalid_client_id' }), { status: 400, headers: { 'content-type': 'application/json' } });
+        if (!clientId || !/^\d{8}$/.test(clientId)) {
+          return jsonResponse({ error: 'invalid_npsn', detail: 'Client ID (NPSN) wajib 8 digit angka (contoh: 20212345).' }, 400);
+        }
         const existingRes = await registryStub().fetch(new Request(new URL('/internal/registry/get?client_id=' + encodeURIComponent(clientId), url.origin)));
         if (existingRes.ok) {
           const existingJson = await existingRes.json();

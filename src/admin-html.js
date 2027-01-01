@@ -1100,7 +1100,7 @@ code {
           <div class="form-row">
             <div class="field">
               <label for="newClientId">Client ID (NPSN)</label>
-              <input id="newClientId" type="text" placeholder="contoh: 20212345" autocomplete="off">
+              <input id="newClientId" type="text" maxlength="8" inputmode="numeric" placeholder="contoh: 20212345" autocomplete="off">
             </div>
             <button id="btnCreate" class="btn btn-primary" type="button">Buat Token</button>
           </div>
@@ -1650,7 +1650,7 @@ code {
 
   async function createClient() {
     var client_id = $('newClientId').value.trim();
-    if (!client_id) { showToast('Client ID wajib diisi.', 'err'); return; }
+    if (!/^[0-9]{8}$/.test(client_id)) { showToast('Client ID (NPSN) wajib 8 digit angka.', 'err'); return; }
     try {
       var j = await api('/admin/api/clients', { method: 'POST', body: JSON.stringify({ client_id: client_id }) });
       lastMintedToken = j.token || '';
@@ -2111,6 +2111,11 @@ code {
   });
 
   $('btnCreate').addEventListener('click', createClient);
+  $('newClientId').addEventListener('input', function () {
+    var clean = this.value.replace(/[^0-9]/g, '').slice(0, 8);
+    if (this.value !== clean) this.value = clean;
+  });
+  $('newClientId').addEventListener('keydown', function (e) { if (e.key === 'Enter') createClient(); });
   $('btnSend').addEventListener('click', sendMsg);
   $('clientsBody').addEventListener('click', onAction);
   $('btnTheme').addEventListener('click', function () {

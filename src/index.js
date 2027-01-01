@@ -1266,7 +1266,7 @@ export default {
 
       const cache = caches?.default;
       const cacheKey = verTag
-        ? new Request(`${url.origin}/__cache/dapodik/${verTag}${url.pathname}${url.search}`)
+        ? new Request(`${url.origin}/__cache/dapodik/v2/${verTag}${url.pathname}${url.search}`)
         : null;
       if (cache && cacheKey) {
         try {

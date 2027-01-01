@@ -237,29 +237,37 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
   }
 
   if (endpoint === 'getRombonganBelajar') {
-    const existingMap = await loadExistingRawMap(db, 'dapodik_rombel', 'rombongan_belajar_id', clientId);
-    const filteredRows = rows.filter((r) => !isEkskulRombel(r));
+    const regularRows = rows.filter((r) => !isEkskulRombel(r));
+    const ekskulRows = rows.filter((r) => isEkskulRombel(r));
+
+    const [existingRombel, existingEkskul] = await Promise.all([
+      loadExistingRawMap(db, 'dapodik_rombel', 'rombongan_belajar_id', clientId),
+      loadExistingRawMap(db, 'dapodik_ekskul', 'rombongan_belajar_id', clientId),
+    ]);
+
+    const stmts = [];
+
+    // 1. Rombel reguler -> dapodik_rombel
     let idx = 0;
-    const incoming = filteredRows.map((r) => {
+    const incomingReg = regularRows.map((r) => {
       idx += 1;
       return { pk: pick(r, 'rombongan_belajar_id') || `row-${idx}`, row: r, raw: JSON.stringify(r) };
     });
-    const { toUpsert, toDelete } = diffRowsByRawJson(existingMap, incoming);
-    const stmts = [];
-    for (const delPk of toDelete) {
+    const diffReg = diffRowsByRawJson(existingRombel, incomingReg);
+    for (const delPk of diffReg.toDelete) {
       stmts.push(db.prepare('DELETE FROM dapodik_rombel WHERE client_id = ? AND rombongan_belajar_id = ?').bind(clientId, delPk));
     }
-    const insertSql = `INSERT OR REPLACE INTO dapodik_rombel (
+    const insertRombelSql = `INSERT OR REPLACE INTO dapodik_rombel (
       client_id, rombongan_belajar_id, nama, tingkat_pendidikan_id, semester_id,
       ptk_id, ptk_nama, kurikulum, jumlah_anggota, raw_json, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-    for (const { pk, row: r, raw } of toUpsert) {
+    for (const { pk, row: r, raw } of diffReg.toUpsert) {
       const anggota = Array.isArray(r.anggota_rombel)
         ? r.anggota_rombel.length
         : Number(r.jumlah_anggota || 0) || 0;
       stmts.push(
         db
-          .prepare(insertSql)
+          .prepare(insertRombelSql)
           .bind(
             clientId,
             pk,
@@ -275,8 +283,44 @@ export async function saveEndpointToD1(db, clientId, endpoint, payload, now = Da
           ),
       );
     }
+
+    // 2. Ekstrakurikuler (jenis_rombel = 51) -> dapodik_ekskul
+    let eIdx = 0;
+    const incomingEks = ekskulRows.map((r) => {
+      eIdx += 1;
+      return { pk: pick(r, 'rombongan_belajar_id') || `ekskul-${eIdx}`, row: r, raw: JSON.stringify(r) };
+    });
+    const diffEks = diffRowsByRawJson(existingEkskul, incomingEks);
+    for (const delPk of diffEks.toDelete) {
+      stmts.push(db.prepare('DELETE FROM dapodik_ekskul WHERE client_id = ? AND rombongan_belajar_id = ?').bind(clientId, delPk));
+    }
+    const insertEkskulSql = `INSERT OR REPLACE INTO dapodik_ekskul (
+      client_id, rombongan_belajar_id, nama, semester_id, ptk_id, ptk_nama,
+      jumlah_anggota, raw_json, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    for (const { pk, row: r, raw } of diffEks.toUpsert) {
+      const anggota = Array.isArray(r.anggota_rombel)
+        ? r.anggota_rombel.length
+        : Number(r.jumlah_anggota || 0) || 0;
+      stmts.push(
+        db
+          .prepare(insertEkskulSql)
+          .bind(
+            clientId,
+            pk,
+            pick(r, 'nama'),
+            pick(r, 'semester_id'),
+            pick(r, 'ptk_id'),
+            pick(r, 'ptk_id_str', 'ptk_nama'),
+            anggota,
+            raw,
+            now,
+          ),
+      );
+    }
+
     await runChunkedBatch(db, stmts);
-    return { count: filteredRows.length, written: stmts.length };
+    return { count: regularRows.length, ekskul_count: ekskulRows.length, written: stmts.length };
   }
 
   if (endpoint === 'getGtk' || endpoint === 'getPTK') {
@@ -428,6 +472,7 @@ export async function deleteClientFromD1(db, clientId) {
     db.prepare('DELETE FROM dapodik_sekolah WHERE client_id = ?').bind(clientId),
     db.prepare('DELETE FROM dapodik_peserta_didik WHERE client_id = ?').bind(clientId),
     db.prepare('DELETE FROM dapodik_rombel WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM dapodik_ekskul WHERE client_id = ?').bind(clientId),
     db.prepare('DELETE FROM dapodik_ptk WHERE client_id = ?').bind(clientId),
     db.prepare('DELETE FROM dapodik_pengguna WHERE client_id = ?').bind(clientId),
     db.prepare('DELETE FROM dapodik_sync_logs WHERE client_id = ?').bind(clientId),
@@ -563,12 +608,14 @@ export async function getSchoolBundleByNpsn(db, npsnRaw, includeRaw = false) {
   const cid = sekRow.client_id;
   const pdCols = 'peserta_didik_id, registrasi_id, nisn, nipd, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, agama, rombongan_belajar_id, nama_rombel, tingkat_pendidikan, semester_id, updated_at' + (includeRaw ? ', raw_json' : '');
   const rbCols = 'rombongan_belajar_id, nama, tingkat_pendidikan_id, semester_id, ptk_id, ptk_nama, kurikulum, jumlah_anggota, updated_at' + (includeRaw ? ', raw_json' : '');
+  const ekCols = 'rombongan_belajar_id, nama, semester_id, ptk_id, ptk_nama, jumlah_anggota, updated_at' + (includeRaw ? ', raw_json' : '');
   const ptkCols = 'ptk_id, nuptk, nip, nama, jenis_kelamin, tempat_lahir, tanggal_lahir, jenis_ptk, status_kepegawaian, email, updated_at' + (includeRaw ? ', raw_json' : '');
   const pgCols = 'pengguna_id, username, nama, peran, ptk_id, peserta_didik_id, updated_at' + (includeRaw ? ', raw_json' : '');
 
-  const [pdRes, rbRes, ptkRes, pgRes] = await Promise.all([
+  const [pdRes, rbRes, ekRes, ptkRes, pgRes] = await Promise.all([
     db.prepare(`SELECT ${pdCols} FROM dapodik_peserta_didik WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
     db.prepare(`SELECT ${rbCols} FROM dapodik_rombel WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
+    db.prepare(`SELECT ${ekCols} FROM dapodik_ekskul WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
     db.prepare(`SELECT ${ptkCols} FROM dapodik_ptk WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
     db.prepare(`SELECT ${pgCols} FROM dapodik_pengguna WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
   ]);
@@ -576,6 +623,7 @@ export async function getSchoolBundleByNpsn(db, npsnRaw, includeRaw = false) {
   const sekolah = parseRaw([sekRow])[0];
   const peserta_didik = parseRaw(pdRes?.results);
   const rombel = parseRaw(rbRes?.results);
+  const ekskul = parseRaw(ekRes?.results);
   const ptk = parseRaw(ptkRes?.results);
   const pengguna = parseRaw(pgRes?.results);
 
@@ -586,12 +634,14 @@ export async function getSchoolBundleByNpsn(db, npsnRaw, includeRaw = false) {
     counts: {
       peserta_didik: peserta_didik.length,
       rombel: rombel.length,
+      ekskul: ekskul.length,
       ptk: ptk.length,
       pengguna: pengguna.length,
     },
     sekolah,
     peserta_didik,
     rombel,
+    ekskul,
     ptk,
     pengguna,
   };
@@ -656,6 +706,14 @@ export async function queryDapodikResource(db, resource, params = {}) {
   } else if (resource === 'rombel') {
     table = 'dapodik_rombel';
     cols = 'client_id, rombongan_belajar_id, nama, tingkat_pendidikan_id, semester_id, ptk_id, ptk_nama, kurikulum, jumlah_anggota, updated_at';
+    orderBy = 'nama ASC';
+    if (q) {
+      where.push('(nama LIKE ? OR ptk_nama LIKE ?)');
+      binds.push(`%${q}%`, `%${q}%`);
+    }
+  } else if (resource === 'ekskul') {
+    table = 'dapodik_ekskul';
+    cols = 'client_id, rombongan_belajar_id, nama, semester_id, ptk_id, ptk_nama, jumlah_anggota, updated_at';
     orderBy = 'nama ASC';
     if (q) {
       where.push('(nama LIKE ? OR ptk_nama LIKE ?)');

@@ -1119,6 +1119,7 @@ code {
                 <button class="tab-btn is-active" type="button" data-res="sekolah">Sekolah</button>
                 <button class="tab-btn" type="button" data-res="peserta-didik">Peserta Didik</button>
                 <button class="tab-btn" type="button" data-res="rombel">Rombel</button>
+                <button class="tab-btn" type="button" data-res="ekskul">Ekstrakurikuler</button>
                 <button class="tab-btn" type="button" data-res="ptk">PTK</button>
                 <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
               </div>
@@ -1644,6 +1645,7 @@ code {
         'sekolah': [['client_id','Client'], ['npsn','NPSN'], ['nama','Nama Sekolah'], ['bentuk_pendidikan','Jenjang'], ['kabupaten','Kabupaten']],
         'peserta-didik': [['client_id','Client'], ['nisn','NISN'], ['nama','Nama Siswa'], ['jenis_kelamin','JK'], ['nama_rombel','Rombel']],
         'rombel': [['client_id','Client'], ['nama','Nama Rombel'], ['tingkat_pendidikan_id','Tingkat'], ['ptk_nama','Wali Kelas'], ['jumlah_anggota','Siswa']],
+        'ekskul': [['client_id','Client'], ['nama','Nama Ekstrakurikuler'], ['ptk_nama','Pembina'], ['jumlah_anggota','Anggota']],
         'ptk': [['client_id','Client'], ['nuptk','NUPTK'], ['nama','Nama PTK'], ['jenis_ptk','Jenis'], ['status_kepegawaian','Status']],
         'pengguna': [['client_id','Client'], ['username','Username'], ['nama','Nama'], ['peran','Peran']]
       };

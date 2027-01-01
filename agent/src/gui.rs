@@ -49,7 +49,7 @@ enum IpcCmd {
     Ready,
     Toggle,
     Copy { text: String },
-    SaveDapodik { npsn: String, token: String },
+    SaveDapodik { token: String },
     Activate { license: String, dapodik_token: String },
 }
 
@@ -276,13 +276,11 @@ fn handle_ipc(
             }
             let _ = proxy.send_event(UserEvent::PushState);
         }
-        IpcCmd::SaveDapodik { npsn, token } => {
-            let new_npsn = npsn.trim().to_string();
+        IpcCmd::SaveDapodik { token } => {
             let new_tok = token.trim().to_string();
             let save_res = {
                 let mut guard = shared_cfg.lock().unwrap();
                 if let Some(c) = guard.as_mut() {
-                    c.dapodik_npsn = new_npsn.clone();
                     c.dapodik_token = new_tok.clone();
                     Some(config::save_config(c))
                 } else {
@@ -292,17 +290,13 @@ fn handle_ipc(
             if let Some(res) = save_res {
                 match res {
                     Ok(_) => {
-                        if new_tok.is_empty() && new_npsn.is_empty() {
-                            let _ = proxy.send_event(UserEvent::Toast(true, "Data Dapodik dihapus.".to_string()));
-                        } else if new_npsn.is_empty() {
-                            let _ = proxy.send_event(UserEvent::Toast(false, "Disimpan, tapi NPSN wajib diisi.".to_string()));
-                        } else if new_tok.is_empty() {
-                            let _ = proxy.send_event(UserEvent::Toast(false, "Disimpan, tapi Token Dapodik kosong.".to_string()));
+                        if new_tok.is_empty() {
+                            let _ = proxy.send_event(UserEvent::Toast(true, "Token Dapodik dihapus.".to_string()));
                         } else {
                             ctl.reconnect();
                             let _ = proxy.send_event(UserEvent::Toast(
                                 true,
-                                "NPSN & Token Dapodik disimpan & sync dipicu.".to_string(),
+                                "Token Dapodik disimpan & sync dipicu.".to_string(),
                             ));
                         }
                     }

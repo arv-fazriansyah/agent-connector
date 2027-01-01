@@ -47,7 +47,12 @@ pub fn payload_hash(val: &Value) -> String {
 /// - `force = true` (tombol manual "Tarik Data" di Admin): paksa upload ulang semua endpoint.
 pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<String, String> {
     let base = cfg.dapodik_base_url.trim().trim_end_matches('/');
-    let npsn = cfg.dapodik_npsn.trim();
+    // Gunakan dapodik_npsn bila diset manual; jika kosong, otomatis pakai client_id (NPSN)
+    let npsn = if !cfg.dapodik_npsn.trim().is_empty() {
+        cfg.dapodik_npsn.trim()
+    } else {
+        cfg.client_id.trim()
+    };
     let dtok = cfg.dapodik_token.trim();
     let upload_url = format!("{}/agent/dapodik/upload", cfg.worker_url.trim().trim_end_matches('/'));
     let device_id = crate::winmod::machine_device_id();
@@ -61,7 +66,7 @@ pub fn sync_all_to_server(cfg: &Config, trigger: &str, force: bool) -> Result<St
         let err = if dtok.is_empty() {
             "Token Dapodik belum diset di agent".to_string()
         } else if npsn.is_empty() {
-            "NPSN Dapodik belum diset di agent".to_string()
+            "Client ID / NPSN kosong".to_string()
         } else {
             "URL Dapodik kosong".to_string()
         };

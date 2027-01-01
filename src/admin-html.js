@@ -1009,8 +1009,8 @@ code {
           </div>
           <div class="form-row">
             <div class="field">
-              <label for="newClientId">Client ID</label>
-              <input id="newClientId" type="text" placeholder="contoh: sdn-01-bandung" autocomplete="off">
+              <label for="newClientId">Client ID (NPSN)</label>
+              <input id="newClientId" type="text" placeholder="contoh: 20212345" autocomplete="off">
             </div>
             <button id="btnCreate" class="btn btn-primary" type="button">Buat Token</button>
           </div>

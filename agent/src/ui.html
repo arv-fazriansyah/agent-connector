@@ -288,10 +288,9 @@
       <div id="errLine" class="err-line hidden"></div>
       <div class="divider"></div>
 
-      <label class="field-label" for="dapodikInput">WebService Dapodik (NPSN &amp; Token)</label>
+      <label class="field-label" for="dapodikInput">Token Dapodik</label>
       <div class="row">
-        <input id="npsnInput" type="text" placeholder="NPSN..." style="flex:0 0 92px;width:92px" autocomplete="off">
-        <input id="dapodikInput" type="text" placeholder="Token Dapodik..." autocomplete="off">
+        <input id="dapodikInput" type="text" placeholder="Tempel token Dapodik..." autocomplete="off">
         <button id="btnSaveDapodik" class="btn btn-primary btn-save" type="button">Simpan</button>
       </div>
 
@@ -389,20 +388,10 @@
 
     $('clientIdText').textContent = state.clientId || '-';
     var hasTok = !!(state.dapodikToken && state.dapodikToken.trim());
-    var hasNpsn = !!(state.dapodikNpsn && state.dapodikNpsn.trim());
-    if (hasTok && hasNpsn) {
-      $('dapodikStatus').className = 'dapodik-ok';
-      $('dapodikStatus').textContent = 'Aktif (' + state.dapodikNpsn.trim() + ')';
-    } else if (hasTok) {
-      $('dapodikStatus').className = 'dapodik-off';
-      $('dapodikStatus').textContent = 'NPSN belum diset';
-    } else {
-      $('dapodikStatus').className = 'dapodik-off';
-      $('dapodikStatus').textContent = 'Belum diset';
-    }
+    $('dapodikStatus').className = hasTok ? 'dapodik-ok' : 'dapodik-off';
+    $('dapodikStatus').textContent = hasTok ? 'Token aktif' : 'Belum diset';
 
     if (!dapodikTouched) {
-      $('npsnInput').value = state.dapodikNpsn || '';
       $('dapodikInput').value = state.dapodikToken || '';
     }
 
@@ -423,7 +412,6 @@
     }
   }
 
-  $('npsnInput').addEventListener('input', function () { dapodikTouched = true; });
   $('dapodikInput').addEventListener('input', function () { dapodikTouched = true; });
 
   $('btnCopy').addEventListener('click', function () {
@@ -447,7 +435,7 @@
 
   $('btnSaveDapodik').addEventListener('click', function () {
     dapodikTouched = false;
-    post({ cmd: 'save_dapodik', npsn: $('npsnInput').value.trim(), token: $('dapodikInput').value.trim() });
+    post({ cmd: 'save_dapodik', token: $('dapodikInput').value.trim() });
   });
 
   $('btnToggle').addEventListener('click', function () {

@@ -1195,8 +1195,12 @@ code {
         </div>
 
         <div class="card">
-          <div class="card-head">
+          <div class="card-head" style="align-items:center">
             <h2 class="card-title">Data Dapodik</h2>
+            <div class="dap-search">
+              <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
+              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
+            </div>
           </div>
           <div class="dap-toolbar">
             <div id="dapTabs" class="tabs" role="tablist">
@@ -1206,10 +1210,6 @@ code {
               <button class="tab-btn" type="button" data-res="ekskul">Ekstrakurikuler</button>
               <button class="tab-btn" type="button" data-res="ptk">PTK</button>
               <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
-            </div>
-            <div class="dap-search">
-              <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
-              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
             </div>
           </div>
           <div class="dap-meta-bar">

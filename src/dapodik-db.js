@@ -467,6 +467,10 @@ export async function markScheduleSlot(db, dateSlot, now = Date.now()) {
     .run();
 }
 
+export async function clearDapodikLogs(db) {
+  await db.prepare('DELETE FROM dapodik_sync_logs').run();
+}
+
 export async function deleteClientFromD1(db, clientId) {
   await db.batch([
     db.prepare('DELETE FROM dapodik_sekolah WHERE client_id = ?').bind(clientId),

@@ -1224,6 +1224,7 @@ code {
         <div class="card">
           <div class="card-head">
             <h2 class="card-title">Riwayat Sinkronisasi</h2>
+            <button id="btnDapClearLogs" class="btn btn-xs btn-destructive" type="button">Bersihkan</button>
           </div>
           <div class="table-box">
             <table>
@@ -1690,17 +1691,23 @@ code {
       renderDapPicker();
 
       var logs = j.logs || [];
-      $('dapLogsBody').innerHTML = logs.map(function (l) {
+      $('dapLogsBody')._logs = logs;
+      if ($('btnDapClearLogs')) $('btnDapClearLogs').disabled = logs.length === 0;
+      $('dapLogsBody').innerHTML = logs.map(function (l, idx) {
         var cls = l.status === 'ok' ? 'badge-ok' : (l.status === 'partial' ? 'badge-warn' : 'badge-bad');
         var cnt = l.counts || {};
         var sum = Object.keys(cnt).map(function (k) { return k + ': ' + cnt[k]; }).join(', ');
-        if (l.errors && l.errors.length) sum += (sum ? ' | ' : '') + 'Err: ' + l.errors.join('; ');
+        var hasErr = l.errors && l.errors.length > 0;
+        if (hasErr) sum += (sum ? ' | ' : '') + 'Err: ' + l.errors.join('; ');
+        var sumHtml = hasErr
+          ? '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><span>' + esc(sum) + '</span><button class="btn btn-xs" type="button" data-copy-err="' + idx + '" style="flex-shrink:0">Salin Error</button></div>'
+          : esc(sum || '-');
         return '<tr>' +
-          '<td class="muted small">' + esc(fmtTime(l.synced_at)) + '</td>' +
+          '<td class="muted small nowrap">' + esc(fmtTime(l.synced_at)) + '</td>' +
           '<td><code>' + esc(l.client_id) + '</code></td>' +
           '<td class="small">' + esc(l.trigger || 'manual') + '</td>' +
           '<td><span class="badge ' + cls + '">' + esc(l.status) + '</span></td>' +
-          '<td class="small">' + esc(sum || '-') + '</td>' +
+          '<td class="small">' + sumHtml + '</td>' +
         '</tr>';
       }).join('') || '<tr><td colspan="5" class="empty">Belum ada riwayat sinkronisasi.</td></tr>';
     } catch (e) {
@@ -2105,6 +2112,47 @@ code {
   });
   $('btnDapPrev').addEventListener('click', function () { if (dapPage > 1) { dapPage -= 1; loadDapodikPreview(); } });
   $('btnDapNext').addEventListener('click', function () { dapPage += 1; loadDapodikPreview(); });
+  if ($('btnDapClearLogs')) {
+    $('btnDapClearLogs').addEventListener('click', async function () {
+      var ok = await askConfirm({
+        title: 'Bersihkan Riwayat Sinkronisasi',
+        message: 'Semua catatan riwayat sinkronisasi akan dihapus. Data utama Dapodik (Sekolah, Siswa, Rombel, Ekskul, PTK, Pengguna) tetap aman.',
+        okText: 'Bersihkan',
+        danger: true
+      });
+      if (!ok) return;
+      try {
+        await api('/admin/api/dapodik/logs', { method: 'DELETE' });
+        showToast('Riwayat sinkronisasi dibersihkan.', 'ok');
+        await loadDapodikSummary();
+      } catch (e) {
+        showToast('Gagal membersihkan riwayat: ' + e.message, 'err');
+      }
+    });
+  }
+  $('dapLogsBody').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-copy-err]');
+    if (!btn) return;
+    var logs = $('dapLogsBody')._logs || [];
+    var item = logs[Number(btn.getAttribute('data-copy-err'))];
+    if (!item || !item.errors || !item.errors.length) return;
+    var text = 'Client: ' + item.client_id + ' (' + fmtTime(item.synced_at) + ')\n' + item.errors.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showToast('Error log disalin!', 'ok');
+      }).catch(function () {
+        showToast('Gagal menyalin error log', 'err');
+      });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast('Error log disalin!', 'ok'); }
+      catch (_) { showToast('Gagal menyalin error log', 'err'); }
+      document.body.removeChild(ta);
+    }
+  });
   document.addEventListener('click', function (e) {
     if (!e.target.closest('.picker') && $('dapPickerMenu')) $('dapPickerMenu').hidden = true;
   });

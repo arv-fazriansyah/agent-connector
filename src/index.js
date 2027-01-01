@@ -14,6 +14,7 @@ import {
   VALID_ENDPOINTS,
   saveEndpointToD1,
   recordSyncLog,
+  clearDapodikLogs,
   deleteClientFromD1,
   getClientDapodikStatus,
   getDapodikVersionTag,
@@ -1047,6 +1048,13 @@ export default {
         if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
         const summary = await getDapodikSummary(env.DAPODIK_DB);
         return jsonResponse({ ok: true, ...summary });
+      }
+
+      // DELETE /admin/api/dapodik/logs (bersihkan riwayat sinkronisasi saja; data utama Dapodik utuh)
+      if (request.method === 'DELETE' && url.pathname === '/admin/api/dapodik/logs') {
+        if (!env.DAPODIK_DB) return jsonResponse({ error: 'd1_not_configured' }, 503);
+        await clearDapodikLogs(env.DAPODIK_DB);
+        return jsonResponse({ ok: true, cleared: true });
       }
 
       // GET /admin/api/clients (1 panggilan DO tunggal — bebas N+1 fan-out!)

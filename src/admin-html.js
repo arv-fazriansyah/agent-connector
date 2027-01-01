@@ -735,6 +735,57 @@ code {
   font-weight: 600;
   box-shadow: var(--shadow-xs);
 }
+.picker { position: relative; }
+.picker-btn {
+  height: 32px;
+  min-width: 190px;
+  max-width: 260px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--input);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.picker-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-btn:hover { background: var(--accent); }
+.picker-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 260px;
+  max-width: 340px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.picker-opt {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  padding: 7px 9px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.picker-opt:hover, .picker-opt.is-active { background: var(--accent); }
+.picker-opt small { color: var(--muted-foreground); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 .modal-foot {
   padding: 12px 18px;
   border-top: 1px solid var(--border);
@@ -1123,17 +1174,30 @@ code {
                 <button class="tab-btn" type="button" data-res="ptk">PTK</button>
                 <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
               </div>
-              <input id="dapFilterClient" class="input-sm" type="text" placeholder="Client ID..." style="max-width:140px" autocomplete="off">
+              <div class="picker">
+                <button id="btnDapPicker" class="picker-btn" type="button">
+                  <span id="dapPickerLabel">Pilih Sekolah / Client...</span>
+                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div id="dapPickerMenu" class="picker-menu" hidden></div>
+              </div>
               <input id="dapFilterQ" class="input-sm" type="text" placeholder="Cari nama / NISN / NPSN..." autocomplete="off">
-              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Muat</button>
+              <button id="btnDapLoad" class="btn btn-primary btn-sm" type="button">Cari</button>
             </div>
           </div>
           <div id="dapPreviewMeta" class="small muted" style="margin-bottom:8px"></div>
           <div class="table-box">
             <table>
               <thead id="dapPreviewHead"></thead>
-              <tbody id="dapPreviewBody"><tr><td class="empty">Pilih tabel lalu klik Muat Data.</td></tr></tbody>
+              <tbody id="dapPreviewBody"><tr><td class="empty">Pilih sekolah terlebih dahulu.</td></tr></tbody>
             </table>
+          </div>
+          <div id="dapPager" class="pager" hidden>
+            <span id="dapPageInfo"></span>
+            <div class="pager-btns">
+              <button id="btnDapPrev" class="btn btn-xs" type="button">Sebelumnya</button>
+              <button id="btnDapNext" class="btn btn-xs" type="button">Berikutnya</button>
+            </div>
           </div>
         </div>
 
@@ -1239,6 +1303,10 @@ code {
   var toastTimer = null;
   var statusFilter = 'all';
   var dapResource = 'sekolah';
+  var dapSelectedClient = '';
+  var dapSchools = [];
+  var dapPage = 1;
+  var DAP_PAGE_SIZE = 50;
   var clientPage = 1;
   var CLIENT_PAGE_SIZE = 50;
   var lastMintedToken = '';
@@ -1598,6 +1666,9 @@ code {
       $('barRombel').style.width = Math.round((rom / maxV) * 100) + '%';
       $('barPtk').style.width = Math.round((ptk / maxV) * 100) + '%';
 
+      dapSchools = j.schools || [];
+      renderDapPicker();
+
       var logs = j.logs || [];
       $('dapLogsBody').innerHTML = logs.map(function (l) {
         var cls = l.status === 'ok' ? 'badge-ok' : (l.status === 'partial' ? 'badge-warn' : 'badge-bad');
@@ -1631,33 +1702,79 @@ code {
     }
   }
 
+  function setDapTab(res) {
+    dapResource = res || 'sekolah';
+    dapPage = 1;
+    $('dapTabs').querySelectorAll('.tab-btn').forEach(function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-res') === dapResource);
+    });
+  }
+
+  function renderDapPicker() {
+    var cur = dapSchools.find(function (s) { return s.client_id === dapSelectedClient; });
+    $('dapPickerLabel').textContent = cur
+      ? (cur.client_id + (cur.nama ? ' — ' + cur.nama : ''))
+      : (dapSelectedClient ? dapSelectedClient : 'Pilih Sekolah / Client...');
+    var items = '<button class="picker-opt' + (!dapSelectedClient ? ' is-active' : '') + '" type="button" data-pick=""><span>Semua Sekolah</span><small>Tab Sekolah</small></button>';
+    items += dapSchools.map(function (s) {
+      var act = s.client_id === dapSelectedClient ? ' is-active' : '';
+      return '<button class="picker-opt' + act + '" type="button" data-pick="' + esc(s.client_id) + '"><code>' + esc(s.client_id) + '</code><small>' + esc(s.nama || '-') + '</small></button>';
+    }).join('');
+    $('dapPickerMenu').innerHTML = items;
+  }
+
   async function loadDapodikPreview() {
     var res = dapResource;
-    var cid = $('dapFilterClient').value.trim();
+    var cid = dapSelectedClient;
     var q = $('dapFilterQ').value.trim();
-    var qs = '?limit=50' + (cid ? '&client_id=' + encodeURIComponent(cid) : '') + (q ? '&q=' + encodeURIComponent(q) : '');
+
+    // Tab selain Sekolah wajib pilih Client ID / Sekolah dulu (0 query D1 sebelum dipilih)
+    if (res !== 'sekolah' && !cid) {
+      lastPreviewData = null;
+      $('dapPreviewMeta').textContent = '';
+      $('dapPreviewHead').innerHTML = '';
+      $('dapPreviewBody').innerHTML = '<tr><td class="empty">Pilih sekolah / Client ID terlebih dahulu di atas (atau klik Lihat pada tab Sekolah).</td></tr>';
+      if ($('dapPager')) $('dapPager').hidden = true;
+      return;
+    }
+
+    var offset = (dapPage - 1) * DAP_PAGE_SIZE;
+    var qs = '?limit=' + DAP_PAGE_SIZE + '&offset=' + offset + (cid ? '&client_id=' + encodeURIComponent(cid) : '') + (q ? '&q=' + encodeURIComponent(q) : '');
     try {
       var j = await api('/api/dapodik/' + encodeURIComponent(res) + qs, { method: 'GET' });
       lastPreviewData = j;
       var rows = j.rows || [];
-      $('dapPreviewMeta').textContent = 'Menampilkan ' + rows.length + ' dari ' + (j.total || 0) + ' data (' + res + ').';
+      var total = j.total || 0;
+      var totalPages = Math.max(1, Math.ceil(total / DAP_PAGE_SIZE));
+      $('dapPreviewMeta').textContent = 'Menampilkan ' + rows.length + ' dari ' + total + ' data (' + res + (cid ? ' — ' + cid : '') + ').';
+
       var colsMap = {
-        'sekolah': [['client_id','Client'], ['npsn','NPSN'], ['nama','Nama Sekolah'], ['bentuk_pendidikan','Jenjang'], ['kabupaten','Kabupaten']],
-        'peserta-didik': [['client_id','Client'], ['nisn','NISN'], ['nama','Nama Siswa'], ['jenis_kelamin','JK'], ['nama_rombel','Rombel']],
-        'rombel': [['client_id','Client'], ['nama','Nama Rombel'], ['tingkat_pendidikan_id','Tingkat'], ['ptk_nama','Wali Kelas'], ['jumlah_anggota','Siswa']],
-        'ekskul': [['client_id','Client'], ['nama','Nama Ekstrakurikuler'], ['ptk_nama','Pembina'], ['jumlah_anggota','Anggota']],
-        'ptk': [['client_id','Client'], ['nuptk','NUPTK'], ['nama','Nama PTK'], ['jenis_ptk','Jenis'], ['status_kepegawaian','Status']],
-        'pengguna': [['client_id','Client'], ['username','Username'], ['nama','Nama'], ['peran','Peran']]
+        'sekolah': [['client_id','Client'], ['npsn','NPSN'], ['nama','Nama Sekolah'], ['bentuk_pendidikan','Jenjang'], ['kabupaten','Kabupaten'], ['_act','Aksi']],
+        'peserta-didik': [['nisn','NISN'], ['nama','Nama Siswa'], ['jenis_kelamin','JK'], ['nama_rombel','Rombel']],
+        'rombel': [['nama','Nama Rombel'], ['tingkat_pendidikan_id','Tingkat'], ['ptk_nama','Wali Kelas'], ['jumlah_anggota','Siswa']],
+        'ekskul': [['nama','Nama Ekstrakurikuler'], ['ptk_nama','Pembina'], ['jumlah_anggota','Anggota']],
+        'ptk': [['nuptk','NUPTK'], ['nama','Nama PTK'], ['jenis_ptk','Jenis'], ['status_kepegawaian','Status']],
+        'pengguna': [['username','Username'], ['nama','Nama'], ['peran','Peran']]
       };
       var cols = colsMap[res] || [];
       $('dapPreviewHead').innerHTML = '<tr>' + cols.map(function (c) { return '<th>' + esc(c[1]) + '</th>'; }).join('') + '</tr>';
       $('dapPreviewBody').innerHTML = rows.map(function (r) {
         return '<tr>' + cols.map(function (c) {
+          if (c[0] === '_act') {
+            return '<td><button class="btn btn-xs" type="button" data-view-school="' + esc(r.client_id) + '">Lihat Data</button></td>';
+          }
           var v = r[c[0]];
           var isCode = c[0] === 'client_id' || c[0] === 'nisn' || c[0] === 'npsn' || c[0] === 'nuptk';
           return '<td>' + (isCode ? '<code>' + esc(v || '-') + '</code>' : esc(v == null || v === '' ? '-' : v)) + '</td>';
         }).join('') + '</tr>';
       }).join('') || '<tr><td colspan="' + Math.max(1, cols.length) + '" class="empty">Belum ada data.</td></tr>';
+
+      if ($('dapPager')) {
+        $('dapPager').hidden = total <= DAP_PAGE_SIZE;
+        $('dapPageInfo').textContent = 'Halaman ' + dapPage + ' / ' + totalPages + ' (' + total + ' data)';
+        $('btnDapPrev').disabled = dapPage <= 1;
+        $('btnDapNext').disabled = dapPage >= totalPages;
+      }
     } catch (e) {
       showToast('Gagal memuat preview: ' + e.message, 'err');
     }
@@ -1914,16 +2031,40 @@ code {
   });
   $('btnDapPullAll').addEventListener('click', pullAllDapodik);
   if ($('btnSettingsPullAll')) $('btnSettingsPullAll').addEventListener('click', pullAllDapodik);
-  $('btnDapLoad').addEventListener('click', loadDapodikPreview);
+  $('btnDapLoad').addEventListener('click', function () { dapPage = 1; loadDapodikPreview(); });
+  $('dapFilterQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { dapPage = 1; loadDapodikPreview(); } });
   $('btnDapExport').addEventListener('click', exportDapodikJson);
   $('dapTabs').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-res]');
     if (!btn) return;
-    dapResource = btn.getAttribute('data-res') || 'sekolah';
-    $('dapTabs').querySelectorAll('.tab-btn').forEach(function (b) {
-      b.classList.toggle('is-active', b === btn);
-    });
+    setDapTab(btn.getAttribute('data-res') || 'sekolah');
     loadDapodikPreview();
+  });
+  $('btnDapPicker').addEventListener('click', function (e) {
+    e.stopPropagation();
+    $('dapPickerMenu').hidden = !$('dapPickerMenu').hidden;
+  });
+  $('dapPickerMenu').addEventListener('click', function (e) {
+    var opt = e.target.closest('button[data-pick]');
+    if (!opt) return;
+    dapSelectedClient = opt.getAttribute('data-pick') || '';
+    dapPage = 1;
+    $('dapPickerMenu').hidden = true;
+    renderDapPicker();
+    loadDapodikPreview();
+  });
+  $('dapPreviewBody').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-view-school]');
+    if (!btn) return;
+    dapSelectedClient = btn.getAttribute('data-view-school') || '';
+    renderDapPicker();
+    setDapTab('peserta-didik');
+    loadDapodikPreview();
+  });
+  $('btnDapPrev').addEventListener('click', function () { if (dapPage > 1) { dapPage -= 1; loadDapodikPreview(); } });
+  $('btnDapNext').addEventListener('click', function () { dapPage += 1; loadDapodikPreview(); });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.picker') && $('dapPickerMenu')) $('dapPickerMenu').hidden = true;
   });
 
   window.addEventListener('hashchange', function () {

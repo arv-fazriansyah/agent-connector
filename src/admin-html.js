@@ -736,6 +736,23 @@ code {
   box-shadow: var(--shadow-xs);
 }
 .picker { position: relative; }
+.dap-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.dap-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.dap-filters .picker { flex: 0 1 250px; min-width: 200px; }
+.dap-filters .picker-btn { width: 100%; min-width: 0; max-width: none; }
+.dap-filters input { flex: 1 1 220px; max-width: 320px; height: 32px; }
 .picker-btn {
   height: 32px;
   min-width: 190px;
@@ -1164,16 +1181,16 @@ code {
               <button id="btnDapExport" class="btn btn-sm" type="button">Export JSON</button>
             </div>
           </div>
-          <div class="toolbar">
-            <div class="toolbar-left">
-              <div id="dapTabs" class="tabs" role="tablist">
-                <button class="tab-btn is-active" type="button" data-res="sekolah">Sekolah</button>
-                <button class="tab-btn" type="button" data-res="peserta-didik">Peserta Didik</button>
-                <button class="tab-btn" type="button" data-res="rombel">Rombel</button>
-                <button class="tab-btn" type="button" data-res="ekskul">Ekstrakurikuler</button>
-                <button class="tab-btn" type="button" data-res="ptk">PTK</button>
-                <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
-              </div>
+          <div class="dap-toolbar">
+            <div id="dapTabs" class="tabs" role="tablist">
+              <button class="tab-btn is-active" type="button" data-res="sekolah">Sekolah</button>
+              <button class="tab-btn" type="button" data-res="peserta-didik">Peserta Didik</button>
+              <button class="tab-btn" type="button" data-res="rombel">Rombel</button>
+              <button class="tab-btn" type="button" data-res="ekskul">Ekstrakurikuler</button>
+              <button class="tab-btn" type="button" data-res="ptk">PTK</button>
+              <button class="tab-btn" type="button" data-res="pengguna">Pengguna</button>
+            </div>
+            <div class="dap-filters">
               <div class="picker">
                 <button id="btnDapPicker" class="picker-btn" type="button">
                   <span id="dapPickerLabel">Pilih Sekolah / Client...</span>

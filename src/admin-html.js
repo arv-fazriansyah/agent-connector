@@ -26,7 +26,6 @@ export const ADMIN_HTML = `<!doctype html>
   --secondary-foreground: #18181b;
   --muted: #f4f4f5;
   --muted-foreground: #71717a;
-  --row-hover: #f4f4f5;
   --accent: #f4f4f5;
   --accent-foreground: #18181b;
   --destructive: #ef4444;
@@ -61,7 +60,6 @@ export const ADMIN_HTML = `<!doctype html>
   --secondary-foreground: #fafafa;
   --muted: #27272a;
   --muted-foreground: #a1a1aa;
-  --row-hover: #18181b;
   --accent: #27272a;
   --accent-foreground: #fafafa;
   --destructive: #dc2626;
@@ -634,7 +632,7 @@ td {
   vertical-align: middle;
 }
 tbody tr:last-child td { border-bottom: 0; }
-tbody tr:hover td { background: var(--row-hover); }
+tbody tr:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); }
 td.empty { text-align: center; color: var(--muted-foreground); padding: 28px 12px; }
 code {
   font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;

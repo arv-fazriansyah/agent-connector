@@ -40,16 +40,16 @@ body {
   margin-bottom: 24px;
 }
 .logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
   background: linear-gradient(135deg, #4f46e5, #3b82f6);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
-.head h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
-.head p { margin: 2px 0 0; font-size: 13px; color: #71717a; }
+.head h1 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+.head p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.3; color: #71717a; }
 .card {
   background: #ffffff;
   border: 1px solid #e4e4e7;
@@ -145,7 +145,7 @@ pre {
 <div class="wrap">
   <div class="head">
     <div class="logo">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
     </div>
     <div>
       <h1>Agent Connector API</h1>

@@ -153,8 +153,17 @@ svg.ic-sm { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2; }
   width: 100%;
 }
 
-/* Sidebar */
+/* Sidebar (selalu dark Zinc-950 agar kontras rapi dengan area konten) */
 .sidebar {
+  --sidebar: #09090b;
+  --sidebar-border: #27272a;
+  --foreground: #fafafa;
+  --muted-foreground: #a1a1aa;
+  --accent: #27272a;
+  --secondary: #18181b;
+  --secondary-foreground: #fafafa;
+  --border: #27272a;
+  color: var(--foreground);
   width: 250px;
   flex-shrink: 0;
   background: var(--sidebar);

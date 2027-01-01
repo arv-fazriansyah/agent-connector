@@ -1700,7 +1700,7 @@ code {
         var hasErr = l.errors && l.errors.length > 0;
         if (hasErr) sum += (sum ? ' | ' : '') + 'Err: ' + l.errors.join('; ');
         var sumHtml = hasErr
-          ? '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><span>' + esc(sum) + '</span><button class="btn btn-xs" type="button" data-copy-err="' + idx + '" style="flex-shrink:0">Salin Error</button></div>'
+          ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>' + esc(sum) + '</span><button class="btn btn-xs" type="button" data-copy-err="' + idx + '" style="flex-shrink:0">Salin Error</button></div>'
           : esc(sum || '-');
         return '<tr>' +
           '<td class="muted small nowrap">' + esc(fmtTime(l.synced_at)) + '</td>' +

@@ -617,8 +617,8 @@ export async function getSchoolBundleByNpsn(db, npsnRaw, includeRaw = false) {
   const pgCols = 'pengguna_id, username, nama, peran, ptk_id, peserta_didik_id, updated_at' + (includeRaw ? ', raw_json' : '');
 
   const [pdRes, rbRes, ekRes, ptkRes, pgRes] = await Promise.all([
-    db.prepare(`SELECT ${pdCols} FROM dapodik_peserta_didik WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
-    db.prepare(`SELECT ${rbCols} FROM dapodik_rombel WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
+    db.prepare(`SELECT ${pdCols} FROM dapodik_peserta_didik WHERE client_id = ? ORDER BY CASE WHEN CAST(tingkat_pendidikan AS INTEGER) > 0 THEN CAST(tingkat_pendidikan AS INTEGER) ELSE 999 END ASC, nama_rombel ASC, nama ASC`).bind(cid).all(),
+    db.prepare(`SELECT ${rbCols} FROM dapodik_rombel WHERE client_id = ? ORDER BY CASE WHEN CAST(tingkat_pendidikan_id AS INTEGER) > 0 THEN CAST(tingkat_pendidikan_id AS INTEGER) ELSE 999 END ASC, nama ASC`).bind(cid).all(),
     db.prepare(`SELECT ${ekCols} FROM dapodik_ekskul WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
     db.prepare(`SELECT ${ptkCols} FROM dapodik_ptk WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),
     db.prepare(`SELECT ${pgCols} FROM dapodik_pengguna WHERE client_id = ? ORDER BY nama ASC`).bind(cid).all(),

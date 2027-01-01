@@ -1282,7 +1282,7 @@ export default {
       if (etag && headers.get('if-none-match') === etag) {
         return new Response(null, {
           status: 304,
-          headers: { etag, 'cache-control': 'private, max-age=300' },
+          headers: { etag, 'cache-control': 'private, no-cache' },
         });
       }
 
@@ -1299,7 +1299,7 @@ export default {
               headers: {
                 'content-type': 'application/json',
                 etag,
-                'cache-control': 'private, max-age=300',
+                'cache-control': 'private, no-cache',
                 'x-cache': 'HIT',
               },
             });
@@ -1333,7 +1333,7 @@ export default {
       const bodyStr = JSON.stringify(payloadObj);
       const respHeaders = {
         'content-type': 'application/json',
-        'cache-control': verTag ? 'private, max-age=300' : 'no-store',
+        'cache-control': verTag ? 'private, no-cache' : 'no-store',
         'x-cache': 'MISS',
       };
       if (etag) respHeaders.etag = etag;

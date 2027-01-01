@@ -1402,7 +1402,7 @@ code {
   async function api(path, opts) {
     opts = opts || {};
     var headers = Object.assign({ 'content-type': 'application/json' }, opts.headers || {});
-    var res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers: headers }));
+    var res = await fetch(path, Object.assign({ credentials: 'same-origin', cache: 'no-cache' }, opts, { headers: headers }));
     var txt = await res.text();
     var data;
     try { data = JSON.parse(txt); } catch (e) { data = { raw: txt }; }

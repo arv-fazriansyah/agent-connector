@@ -1197,10 +1197,6 @@ code {
         <div class="card">
           <div class="card-head">
             <h2 class="card-title">Data Dapodik</h2>
-            <div class="actions">
-              <button id="btnDapPullAll" class="btn btn-primary btn-sm" type="button">Tarik Semua Client</button>
-              <button id="btnDapExport" class="btn btn-sm" type="button">Export JSON</button>
-            </div>
           </div>
           <div class="dap-toolbar">
             <div id="dapTabs" class="tabs" role="tablist">
@@ -2154,11 +2150,9 @@ code {
       $('btnTriggerUpdate').disabled = false;
     }
   });
-  $('btnDapPullAll').addEventListener('click', pullAllDapodik);
   if ($('btnSettingsPullAll')) $('btnSettingsPullAll').addEventListener('click', pullAllDapodik);
   $('btnDapLoad').addEventListener('click', function () { dapPage = 1; loadDapodikPreview(); });
   $('dapFilterQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { dapPage = 1; loadDapodikPreview(); } });
-  $('btnDapExport').addEventListener('click', exportDapodikJson);
   $('dapTabs').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-res]');
     if (!btn) return;
